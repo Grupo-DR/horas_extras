@@ -27,7 +27,7 @@ type FieldKey =
     | 'locationName' | 'date' | 'nsr' | 'gmt' | 'gpsLevel' | 'timezone' | 'coordinates' | 'email'
     | 'phone' | 'pis' | 'geofence' | 'receiptSentAt' | 'timeProvider' | 'accuracy' | 'supervisorCode'
     | 'selfPunch' | 'locationCode' | 'autoDateTime' | 'syncCode' | 'receiptMethod' | 'faceScore'
-    | 'dateDiffersFromGps' | 'section' | 'costCenter' | 'nsrProcessedAt' | 'fenceJson' | 'firstSyncDelay';
+    | 'dateDiffersFromGps' | 'gpsTimeDiffMs' | 'section' | 'costCenter' | 'nsrProcessedAt' | 'fenceJson' | 'firstSyncDelay';
 
 /** Cabeçalho exato (normalizado) ou prefixo, para os nomes longos da Carol. */
 const FIELD_HEADERS: Array<[FieldKey, string, 'exact' | 'prefix']> = [
@@ -60,6 +60,7 @@ const FIELD_HEADERS: Array<[FieldKey, string, 'exact' | 'prefix']> = [
     ['receiptMethod', 'forma como o recibo foi enviado', 'exact'],
     ['faceScore', 'score', 'prefix'],
     ['dateDiffersFromGps', 'define se a data / hora e diferente do gps', 'exact'],
+    ['gpsTimeDiffMs', 'diferenca em ms da data / hora fornecida pelo gps', 'prefix'],
     ['section', 'secao', 'exact'],
     ['costCenter', 'centro de custo', 'exact'],
     ['nsrProcessedAt', 'nsr processado data hora', 'exact'],
@@ -268,6 +269,7 @@ export const parseClockinRows = (rows: unknown[][]): ClockinParseResult => {
             receiptSentAt: parseCarolDateTime(get(row, 'receiptSentAt')),
             receiptMethod: optionalText(get(row, 'receiptMethod')) ?? null,
             firstSyncDelayMin: toNumber(get(row, 'firstSyncDelay')),
+            gpsTimeDiffMs: toNumber(get(row, 'gpsTimeDiffMs')),
             section: text(get(row, 'section')),
             costCenter,
             carolCostCenter,

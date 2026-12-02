@@ -4,7 +4,7 @@ import { Scope } from '../../../iam/types';
 import { UserProfile } from '../../types';
 import { getScopedDocs, writeAudit } from '../../services/firestoreCH';
 import { getCCRegional } from '../../data/ccMaster';
-import { ClockinImportMeta, ClockinLocationFence, ClockinPunch } from '../domain/clockinTypes';
+import { ClockinCostCenterMapping, ClockinImportMeta, ClockinLocationFence, ClockinPunch } from '../domain/clockinTypes';
 
 /**
  * Persistência da Auditoria de Ponto.
@@ -14,10 +14,12 @@ import { ClockinImportMeta, ClockinLocationFence, ClockinPunch } from '../domain
  *   barata e escopo por CC/regional nas regras do Firestore.
  * hc_clockin_imports/{importId}: histórico dos uploads.
  * hc_clockin_locations/{código}: cercas por local de cadastro (mesmo cadastro de Localizações da Carol).
+ * hc_clockin_cc_map/{CC da Carol}: ajustes do de-para CC da Carol → CC do Capital Humano.
  */
 const COL_DAYS = 'hc_clockin_days';
 const COL_IMPORTS = 'hc_clockin_imports';
 const COL_LOCATIONS = 'hc_clockin_locations';
+const COL_CC_MAP = 'hc_clockin_cc_map';
 
 /** Margem para o limite de 1 MB por documento (~1 KB por batida). */
 const MAX_PUNCHES_PER_DOC = 800;
@@ -189,4 +191,28 @@ export const importLocationFences = async (
     }
     await writeAudit('CLOCKIN_FENCE_IMPORT', { fileName, fences: records.length }, user);
     return records;
+};
+
+// ─── De-para de centros de custo (Carol → Capital Humano) ────────────────────
+
+export const getCostCenterMappings = async (): Promise<ClockinCostCenterMapping[]> => {
+    const snapshot = await getDocs(collection(db, COL_CC_MAP));
+    return snapshot.docs.map(d => d.data() as ClockinCostCenterMapping);
+};
+
+export const saveCostCenterMapping = async (
+    carolCode: string, costCenter: string, user: UserProfile
+): Promise<ClockinCostCenterMapping> => {
+    const record: ClockinCostCenterMapping = {
+        carolCode, costCenter, updatedAt: new Date().toISOString(), updatedBy: user.email,
+    };
+    await setDoc(doc(db, COL_CC_MAP, carolCode), record);
+    await writeAudit('CLOCKIN_CC_MAP_UPDATE', { carolCode, costCenter }, user);
+    return record;
+};
+
+/** Remove o ajuste: o CC da Carol volta a usar o de-para padrão. */
+export const deleteCostCenterMapping = async (carolCode: string, user: UserProfile): Promise<void> => {
+    await deleteDoc(doc(db, COL_CC_MAP, carolCode));
+    await writeAudit('CLOCKIN_CC_MAP_RESET', { carolCode }, user);
 };

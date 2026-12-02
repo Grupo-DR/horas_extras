@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Eye, FileSpreadsheet, Loader2, Save, Upload, XCircle } from 'lucide-react';
 import { UserProfile } from '../../types';
 import { ClockinImportMeta, ClockinParseResult } from '../domain/clockinTypes';
+import { applyCostCenterMap, CarolCostCenterMap } from '../domain/carolCostCenters';
 import { saveClockinPunches } from '../services/clockinStore';
 import type { ClockinWorkerResponse } from '../workers/clockinWorkerMessages';
 import { formatInt, formatPunchDate } from './clockinFormat';
@@ -37,9 +38,11 @@ interface Props {
     /** Mostra o resultado na tela sem gravar (pré-visualização). */
     onPreview: (result: ClockinParseResult, fileName: string) => void;
     onSaved: (meta: ClockinImportMeta) => void;
+    /** De-para CC da Carol → CC do Capital Humano vigente; as batidas são gravadas já traduzidas. */
+    costCenterMap: CarolCostCenterMap;
 }
 
-const ClockinImport: React.FC<Props> = ({ user, canSave, onPreview, onSaved }) => {
+const ClockinImport: React.FC<Props> = ({ user, canSave, onPreview, onSaved, costCenterMap }) => {
     const inputRef = useRef<HTMLInputElement>(null);
     const [stage, setStage] = useState<Stage>('idle');
     const [fileName, setFileName] = useState('');
@@ -83,7 +86,7 @@ const ClockinImport: React.FC<Props> = ({ user, canSave, onPreview, onSaved }) =
         setStage('saving');
         setSaveProgress({ done: 0, total: 1 });
         try {
-            const info = await saveClockinPunches(result.punches, meta, user, setSaveProgress);
+            const info = await saveClockinPunches(applyCostCenterMap(result.punches, costCenterMap), meta, user, setSaveProgress);
             setSavedInfo(info);
             setStage('saved');
             onSaved(meta);

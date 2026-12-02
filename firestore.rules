@@ -502,6 +502,16 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Ajuste do de-para CC da Carol → CC do Capital Humano (Document ID = código do CC na Carol).
+    match /hc_clockin_cc_map/{carolCode} {
+      allow read: if isAuthenticated() && canAccessClockinAudit();
+      allow create, update: if isAuthenticated() && canAccessClockinAudit() &&
+        request.resource.data.keys().hasAll(['carolCode', 'costCenter']) &&
+        request.resource.data.carolCode == carolCode &&
+        request.resource.data.costCenter is string && request.resource.data.costCenter.size() <= 20;
+      allow delete: if isAuthenticated() && canAccessClockinAudit();
+    }
+
     match /hc_clockin_locations/{code} {
       allow read: if isAuthenticated() && canAccessClockinAudit();
       allow create, update: if isAuthenticated() && canAccessClockinAudit() && validCHClockinLocation(request.resource.data, code);

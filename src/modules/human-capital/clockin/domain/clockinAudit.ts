@@ -11,10 +11,8 @@ import {
     ClockinSeverity,
     ClockinSite
 } from './clockinTypes';
-import { costCentersMatch, isKnownCostCenter } from './carolCostCenters';
 import { buildFenceIndex, LocationFenceIndex, sitesForPunch } from './locationFences';
 import {
-    ExpectedCostCenters,
     ExpectedCostCenterSource,
     expectedCostCentersOn,
     matchRmEmployee,
@@ -28,19 +26,11 @@ export const EXPECTED_CC_SOURCE_LABEL: Record<ExpectedCostCenterSource, string> 
     CADASTRO: 'cadastro do portal'
 };
 
-/** "headcount em 25/09/2026: 301903 (70%), 301806 (30%)" */
-export const describeExpected = (expected: ExpectedCostCenters, date: string): string => {
-    const ccs = expected.allocations
-        .map(a => (expected.allocations.length > 1 ? `${a.costCenter} (${Math.round(a.share * 100)}%)` : a.costCenter))
-        .join(', ');
-    return expected.source === 'HEADCOUNT'
-        ? `headcount em ${date.split('-').reverse().join('/')}: ${ccs}`
-        : `${EXPECTED_CC_SOURCE_LABEL[expected.source]} (sem headcount na data): ${ccs}`;
-};
-
 export const CLOCKIN_THRESHOLDS = {
-    /** Batida enviada mais de X min depois de feita (ficou offline no celular). */
-    lateSyncMinutes: 60,
+    /** Hora do celular diferente da hora do GPS em mais de X min (decisão de 01/12/2026). */
+    gpsTimeDiffMinutes: 30,
+    /** Batida enviada mais de X min depois de feita (offline no celular). 24 h: sem sinal no campo é comum. */
+    lateSyncMinutes: 24 * 60,
     /** Precisão do GPS pior que X metros. */
     lowAccuracyMeters: 100,
     /** Duas batidas da mesma pessoa em até X min. */
@@ -70,27 +60,22 @@ export const ALERT_META: Record<ClockinAlertCode, { label: string; severity: Clo
     TIME_TAMPER: {
         label: 'Hora do celular alterada',
         severity: 'high',
-        description: 'Data/hora não atualizada automaticamente ou diferente da hora do GPS.'
+        description: 'Hora do celular mais de 30 min diferente da hora do GPS.'
     },
     TIMEZONE_MISMATCH: {
         label: 'Fuso diferente do local',
-        severity: 'high',
+        severity: 'medium',
         description: 'Fuso (GMT) da batida diferente do usado pelos demais colaboradores do mesmo local.'
     },
     LATE_SYNC: {
         label: 'Enviada muito depois',
-        severity: 'high',
-        description: `Batida feita offline e sincronizada mais de ${CLOCKIN_THRESHOLDS.lateSyncMinutes} min depois.`
-    },
-    PHOTO_APPROVED: {
-        label: 'Foto aprovada manualmente',
         severity: 'medium',
-        description: 'O rosto não foi reconhecido automaticamente; a foto foi aprovada por uma pessoa.'
+        description: `Batida feita offline e sincronizada mais de ${CLOCKIN_THRESHOLDS.lateSyncMinutes / 60} h depois.`
     },
     OUTSIDE_FENCE: {
         label: 'Fora da cerca',
         severity: 'medium',
-        description: 'Batida fora da cerca eletrônica (da obra, quando cadastrada; senão a da Carol).'
+        description: 'Batida fora da cerca eletrônica (a do local, quando cadastrada no portal; senão a da Carol).'
     },
     ODD_PUNCHES: {
         label: 'Jornada com batida faltando',
@@ -99,7 +84,7 @@ export const ALERT_META: Record<ClockinAlertCode, { label: string; severity: Clo
     },
     NOT_PROCESSED: {
         label: 'Batida não processada',
-        severity: 'medium',
+        severity: 'low',
         description: 'Sem NSR ou sem data de processamento na Carol.'
     },
     GPS_UNAVAILABLE: {
@@ -117,31 +102,6 @@ export const ALERT_META: Record<ClockinAlertCode, { label: string; severity: Clo
         severity: 'low',
         description: `Duas batidas da mesma pessoa em até ${CLOCKIN_THRESHOLDS.repeatedPunchMinutes} min.`
     },
-    NO_RECEIPT: {
-        label: 'Sem recibo',
-        severity: 'low',
-        description: 'Comprovante da batida não enviado ao colaborador.'
-    },
-    DISMISSED_EMPLOYEE: {
-        label: 'Batida após demissão',
-        severity: 'high',
-        description: 'Batida em data posterior à demissão registrada no RM.'
-    },
-    NOT_IN_RM: {
-        label: 'CPF fora do RM',
-        severity: 'medium',
-        description: 'O CPF da batida não está no cadastro de funcionários do RM.'
-    },
-    COST_CENTER_MISMATCH: {
-        label: 'CC diferente do RM',
-        severity: 'low',
-        description: 'O CC da batida na Carol não está entre os CCs do colaborador naquela data (headcount vigente; sem headcount, o CC atual do RM).'
-    },
-    UNKNOWN_COST_CENTER: {
-        label: 'CC não cadastrado',
-        severity: 'low',
-        description: 'Centro de custo da Carol sem equivalente no TOTVS: obra encerrada, afastamento ou cadastro desatualizado.'
-    }
 };
 
 export const FENCE_PROBLEM_LABELS: Record<CarolFenceProblem, string> = {
@@ -386,8 +346,10 @@ export const auditPunches = (punches: ClockinPunch[], options: AuditOptions = {}
     const audited: AuditedPunch[] = punches.map(p => {
         const alerts: ClockinAlert[] = [];
 
-        if (!p.autoDateTime) alerts.push(alert('TIME_TAMPER', 'Data/hora do celular não atualizada automaticamente.'));
-        else if (p.dateDiffersFromGps) alerts.push(alert('TIME_TAMPER', 'Hora do celular diferente da hora do GPS.'));
+        const gpsDiffMin = p.gpsTimeDiffMs == null ? null : Math.abs(p.gpsTimeDiffMs) / 60_000;
+        if (gpsDiffMin !== null && gpsDiffMin > CLOCKIN_THRESHOLDS.gpsTimeDiffMinutes) {
+            alerts.push(alert('TIME_TAMPER', `Hora do celular ${formatDelay(gpsDiffMin)} diferente da hora do GPS.`));
+        }
 
         const expectedGmt = gmtByLocation.get(locationKey(p));
         if (expectedGmt && p.gmt !== expectedGmt) {
@@ -397,8 +359,6 @@ export const auditPunches = (punches: ClockinPunch[], options: AuditOptions = {}
         if (p.firstSyncDelayMin !== null && p.firstSyncDelayMin > CLOCKIN_THRESHOLDS.lateSyncMinutes) {
             alerts.push(alert('LATE_SYNC', `Sincronizada ${formatDelay(p.firstSyncDelayMin)} depois da batida.`));
         }
-
-        if (p.mode === 'PHOTO_APPROVED') alerts.push(alert('PHOTO_APPROVED', 'Sem reconhecimento facial automático.'));
 
         const fence = resolveFence(p, fenceIndex, misconfigured);
         if (fence.status === 'OUTSIDE') {
@@ -413,28 +373,10 @@ export const auditPunches = (punches: ClockinPunch[], options: AuditOptions = {}
 
         if (!p.nsr || p.nsr === '0' || !p.nsrProcessedAt) alerts.push(alert('NOT_PROCESSED', 'Sem NSR ou sem processamento.'));
 
-        if (!p.receiptSentAt || (p.receiptMethod || '').toLowerCase() === 'nothing') {
-            alerts.push(alert('NO_RECEIPT', 'Recibo não enviado.'));
-        }
-
-        if (!isKnownCostCenter(p.costCenter)) {
-            alerts.push(alert('UNKNOWN_COST_CENTER', p.costCenter ? `CC ${p.carolCostCenter || p.costCenter} da Carol não existe no TOTVS.` : 'Batida sem centro de custo.'));
-        }
-
         const rm = rmMatchOf(p);
         const expected = rm?.employee && options.rmDirectory
             ? expectedCostCentersOn(options.rmDirectory, rm.employee, p.date)
             : null;
-        if (expected && !expected.allocations.some(a => costCentersMatch(p, a.costCenter))) {
-            alerts.push(alert('COST_CENTER_MISMATCH', `Carol: ${p.costCenter}; ${describeExpected(expected, p.date)} (chapa ${rm!.employee!.chapa}).`));
-        }
-        if (rm?.employee?.dataDemissao && rm.employee.dataDemissao < p.date) {
-            alerts.push(alert('DISMISSED_EMPLOYEE', `Chapa ${rm.employee.chapa} demitida em ${rm.employee.dataDemissao.split('-').reverse().join('/')}.`));
-        }
-        // Só acusa ausência quando o cadastro do RM (com CPF) foi carregado; pelo nome não é conclusivo.
-        if (options.rmDirectory?.hasRmRegistry && rm?.by !== 'CPF') {
-            alerts.push(alert('NOT_IN_RM', rm?.employee ? `Achado só pelo nome (chapa ${rm.employee.chapa}), não pelo CPF.` : 'CPF não encontrado no cadastro do RM.'));
-        }
 
         return {
             ...p,
@@ -482,7 +424,7 @@ export interface ClockinSummary {
     avgFaceScore: number;
     insideRate: number;
     /** Colaboradores (por CPF) encontrados no RM; null quando não houve cruzamento. */
-    rmCoverage: { matched: number; matchedByCpf: number; ambiguous: number; notFound: number; mismatched: number } | null;
+    rmCoverage: { matched: number; matchedByCpf: number; ambiguous: number; notFound: number } | null;
 }
 
 export const summarizeAudit = (audited: AuditedPunch[]): ClockinSummary => {
@@ -513,18 +455,15 @@ export const summarizeAudit = (audited: AuditedPunch[]): ClockinSummary => {
     let rmCoverage: ClockinSummary['rmCoverage'] = null;
     if (audited.some(p => p.rm)) {
         const status = new Map<string, RmMatch>();
-        const mismatched = new Set<string>();
         audited.forEach(p => {
             if (p.rm) status.set(p.cpf, p.rm);
-            if (p.alerts.some(a => a.code === 'COST_CENTER_MISMATCH')) mismatched.add(p.cpf);
         });
         const values = Array.from(status.values()).map(m => m.status);
         rmCoverage = {
             matched: values.filter(s => s === 'MATCHED').length,
             matchedByCpf: Array.from(status.values()).filter(m => m.by === 'CPF').length,
             ambiguous: values.filter(s => s === 'AMBIGUOUS').length,
-            notFound: values.filter(s => s === 'NOT_FOUND').length,
-            mismatched: mismatched.size
+            notFound: values.filter(s => s === 'NOT_FOUND').length
         };
     }
 

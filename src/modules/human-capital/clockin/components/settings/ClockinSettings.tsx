@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ExternalLink, FileSpreadsheet, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import { UserProfile } from '../../../types';
 import { FENCE_PROBLEM_LABELS } from '../../domain/clockinAudit';
-import { AuditedPunch, CarolFenceHealth, ClockinLocationFence } from '../../domain/clockinTypes';
+import { AuditedPunch, CarolFenceHealth, ClockinCostCenterMapping, ClockinLocationFence } from '../../domain/clockinTypes';
 import {
     buildFenceIndex, fenceIssues, findFenceForPunch, LOCATION_FENCE_ISSUE_LABELS, normalizeLocationCode,
 } from '../../domain/locationFences';
@@ -11,6 +11,7 @@ import { formatInt, formatMeters, formatPercent, mapsUrl } from '../clockinForma
 import ClockinFencesMap from '../ClockinFencesMap';
 import LocationFenceEditor from './LocationFenceEditor';
 import LocationImportDialog from './LocationImportDialog';
+import CostCenterMappingSection from './CostCenterMappingSection';
 
 interface Props {
     user: UserProfile;
@@ -19,12 +20,8 @@ interface Props {
     fenceHealth: CarolFenceHealth[];
     locationFences: ClockinLocationFence[];
     onFencesChange: (fences: ClockinLocationFence[]) => void;
-}
-
-interface FenceUsage {
-    punches: number;
-    evaluated: number;
-    inside: number;
+    ccMappings: ClockinCostCenterMapping[];
+    onCcMappingsChange: (mappings: ClockinCostCenterMapping[]) => void;
 }
 
 type Editing = { initial?: Partial<ClockinLocationFence>; previousCode?: string };
@@ -39,31 +36,18 @@ const Badge: React.FC<{ tone: 'ok' | 'warn'; children: React.ReactNode }> = ({ t
 
 /**
  * Configurações da Auditoria de Ponto: cercas por local de cadastro (cadastrar, editar,
- * excluir, importar da Carol), locais das batidas ainda sem cerca e o diagnóstico das cercas da Carol.
+ * excluir, importar da Carol), de-para dos centros de custo da Carol para os do Capital Humano
+ * e o diagnóstico das cercas da Carol.
  */
-const ClockinSettings: React.FC<Props> = ({ user, canEdit, audited, fenceHealth, locationFences, onFencesChange }) => {
+const ClockinSettings: React.FC<Props> = ({
+    user, canEdit, audited, fenceHealth, locationFences, onFencesChange, ccMappings, onCcMappingsChange,
+}) => {
     const [editing, setEditing] = useState<Editing | null>(null);
     const [importing, setImporting] = useState(false);
     const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
     const fenceIndex = useMemo(() => buildFenceIndex(locationFences), [locationFences]);
-
-    /** Batidas de cada cerca no período carregado, e quantas ficaram dentro dela. */
-    const usage = useMemo(() => {
-        const byCode = new Map<string, FenceUsage>();
-        audited.forEach(p => {
-            const fence = findFenceForPunch(p, fenceIndex);
-            if (!fence) return;
-            const row = byCode.get(fence.code) ?? { punches: 0, evaluated: 0, inside: 0 };
-            row.punches++;
-            if (p.fenceSource === 'SITE' && p.effectiveFence !== 'NOT_EVALUATED') {
-                row.evaluated++;
-                if (p.effectiveFence === 'INSIDE') row.inside++;
-            }
-            byCode.set(fence.code, row);
-        });
-        return byCode;
-    }, [audited, fenceIndex]);
+    const carolCodesInUse = useMemo(() => [...new Set(audited.map(p => p.carolCostCenter).filter(Boolean))], [audited]);
 
     /** Locais de cadastro que aparecem nas batidas e ainda não têm cerca no portal. */
     const uncovered = useMemo(
@@ -104,7 +88,7 @@ const ClockinSettings: React.FC<Props> = ({ user, canEdit, audited, fenceHealth,
                         <h3 className="text-sm font-bold uppercase text-[#1e3a8a]">Cercas por local</h3>
                         <p className="text-[11px] text-gray-500">
                             Cada batida é conferida com a cerca do local de cadastro do colaborador (mesmo código do local na Carol).
-                            Local sem cerca aqui usa a cerca da Carol. Os números de batidas são do período carregado.
+                            Local sem cerca aqui usa a cerca da Carol. A cerca vale para todas as batidas, sem período.
                         </p>
                     </div>
                     {canEdit && (
@@ -124,16 +108,14 @@ const ClockinSettings: React.FC<Props> = ({ user, canEdit, audited, fenceHealth,
                         Nenhuma cerca cadastrada. Use "Importar da Carol" com a planilha de Localizações ou cadastre uma "Nova cerca".
                     </p>
                 ) : (
-                    <div className="overflow-x-auto">
+                    <div className="max-h-[300px] overflow-auto">
                         <table className="w-full text-xs">
-                            <thead className="bg-gray-50 text-[10px] uppercase text-gray-500">
+                            <thead className="sticky top-0 z-10 bg-gray-50 text-[10px] uppercase text-gray-500">
                                 <tr>
                                     <th className="px-4 py-2 text-left">Código</th>
                                     <th className="px-3 py-2 text-left">Local</th>
                                     <th className="px-3 py-2 text-left">Centro</th>
                                     <th className="px-3 py-2 text-right">Raio</th>
-                                    <th className="px-3 py-2 text-right">Batidas</th>
-                                    <th className="px-3 py-2 text-right">Dentro</th>
                                     <th className="px-3 py-2 text-left">Situação</th>
                                     <th className="px-4 py-2" />
                                 </tr>
@@ -141,7 +123,6 @@ const ClockinSettings: React.FC<Props> = ({ user, canEdit, audited, fenceHealth,
                             <tbody>
                                 {locationFences.map(f => {
                                     const issues = fenceIssues(f);
-                                    const u = usage.get(f.code);
                                     const selected = selectedKey === f.code;
                                     return (
                                         <tr key={f.code} onClick={() => setSelectedKey(selected ? null : f.code)}
@@ -157,8 +138,6 @@ const ClockinSettings: React.FC<Props> = ({ user, canEdit, audited, fenceHealth,
                                                 ) : <span className="text-gray-400">–</span>}
                                             </td>
                                             <td className="px-3 py-2 text-right text-gray-700">{formatMeters(f.radius)}</td>
-                                            <td className="px-3 py-2 text-right text-gray-600">{u ? formatInt(u.punches) : '–'}</td>
-                                            <td className="px-3 py-2 text-right text-gray-700">{u?.evaluated ? formatPercent(u.inside / u.evaluated) : '–'}</td>
                                             <td className="px-3 py-2">
                                                 {issues.length
                                                     ? issues.map(i => <Badge key={i} tone="warn">{LOCATION_FENCE_ISSUE_LABELS[i]}</Badge>)
@@ -211,6 +190,14 @@ const ClockinSettings: React.FC<Props> = ({ user, canEdit, audited, fenceHealth,
                 locationFences={locationFences}
                 selectedKey={selectedKey}
                 onClearSelection={() => setSelectedKey(null)}
+            />
+
+            <CostCenterMappingSection
+                user={user}
+                canEdit={canEdit}
+                mappings={ccMappings}
+                onMappingsChange={onCcMappingsChange}
+                carolCodesInUse={carolCodesInUse}
             />
 
             <details className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">

@@ -4,14 +4,12 @@ import { GlobalEmployee, HeadcountRecord, UserProfile } from '../../types';
 import { getGlobalEmployeesAsync, getGlobalEmployeesSync } from '../../services/planning';
 import { buildRmDirectory, RmEmployeeRecord } from '../domain/rmEmployees';
 import { fetchRmEmployees } from '../services/rmEmployeeService';
-
-export type RmRegistryStatus = 'loading' | 'ok' | 'unavailable';
-import { getClockinCCName } from '../domain/carolCostCenters';
+import { applyCostCenterMap, buildCostCenterMap, getClockinCCName } from '../domain/carolCostCenters';
 import { isCostCenterInHumanCapitalScope } from '../../utils/scopeFilters';
 import { formatCompetencyLabel, getCompetencyRange, getPlanningCompetency } from '../../utils/planningWorkflow';
-import { auditPunches, buildCarolFenceHealth, summarizeAudit } from '../domain/clockinAudit';
-import { ClockinAlertCode, ClockinLocationFence, ClockinParseResult, ClockinPunch } from '../domain/clockinTypes';
-import { getClockinImports, getClockinPunches, getLocationFences } from '../services/clockinStore';
+import { auditPunches, buildCarolFenceHealth } from '../domain/clockinAudit';
+import { ClockinAlertCode, ClockinCostCenterMapping, ClockinLocationFence, ClockinParseResult, ClockinPunch } from '../domain/clockinTypes';
+import { getClockinImports, getClockinPunches, getCostCenterMappings, getLocationFences } from '../services/clockinStore';
 import ClockinOverview from './ClockinOverview';
 import ClockinPunchTable from './ClockinPunchTable';
 import ClockinEmployeeTimeline from './ClockinEmployeeTimeline';
@@ -61,20 +59,12 @@ const ClockinAuditView: React.FC<Props> = ({ user, headcountRecords }) => {
     // cruzamento continua pelo nome.
     const canReadRm = canAdmin;
     const [rmEmployees, setRmEmployees] = useState<RmEmployeeRecord[]>([]);
-    const [rmStatus, setRmStatus] = useState<RmRegistryStatus>(canReadRm ? 'loading' : 'unavailable');
     useEffect(() => {
         if (!canReadRm) return;
         let active = true;
         fetchRmEmployees()
-            .then(list => {
-                if (!active) return;
-                setRmEmployees(list);
-                setRmStatus(list.length ? 'ok' : 'unavailable');
-            })
-            .catch(error => {
-                console.warn('Cadastro de funcionários do RM indisponível; cruzamento pelo nome.', error);
-                if (active) setRmStatus('unavailable');
-            });
+            .then(list => { if (active) setRmEmployees(list); })
+            .catch(error => console.warn('Cadastro de funcionários do RM indisponível; cruzamento pelo nome.', error));
         return () => { active = false; };
     }, [canReadRm]);
 
@@ -82,6 +72,9 @@ const ClockinAuditView: React.FC<Props> = ({ user, headcountRecords }) => {
     const [competency, setCompetency] = useState(() => getPlanningCompetency(todayKey()));
     const [portalPunches, setPortalPunches] = useState<ClockinPunch[]>([]);
     const [locationFences, setLocationFences] = useState<ClockinLocationFence[]>([]);
+    const [ccMappings, setCcMappings] = useState<ClockinCostCenterMapping[]>([]);
+    /** De-para CC da Carol → CC do Capital Humano vigente (padrão + ajustes de Configurações). */
+    const costCenterMap = useMemo(() => buildCostCenterMap(ccMappings), [ccMappings]);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [preview, setPreview] = useState<{ result: ClockinParseResult; fileName: string } | null>(null);
@@ -98,12 +91,18 @@ const ClockinAuditView: React.FC<Props> = ({ user, headcountRecords }) => {
     const loadPortal = useCallback(async () => {
         setLoading(true);
         setLoadError(null);
-        // As cercas carregam à parte: sem elas a auditoria ainda funciona com as cercas da Carol.
+        // Cercas e de-para de CC carregam à parte: sem eles a auditoria usa as cercas da Carol e o de-para padrão.
         getLocationFences()
             .then(setLocationFences)
             .catch(e => {
                 console.error('Falha ao carregar as cercas por local', e);
                 setLocationFences([]);
+            });
+        getCostCenterMappings()
+            .then(setCcMappings)
+            .catch(e => {
+                console.error('Falha ao carregar o de-para de centros de custo', e);
+                setCcMappings([]);
             });
         try {
             setPortalPunches(await getClockinPunches(range.start, range.end, user.scope));
@@ -130,9 +129,9 @@ const ClockinAuditView: React.FC<Props> = ({ user, headcountRecords }) => {
     }, []);
 
     const basePunches = useMemo(() => {
-        const source = preview ? preview.result.punches : portalPunches;
+        const source = applyCostCenterMap(preview ? preview.result.punches : portalPunches, costCenterMap);
         return source.filter(p => isCostCenterInHumanCapitalScope(user.scope, p.costCenter));
-    }, [preview, portalPunches, user.scope]);
+    }, [preview, portalPunches, user.scope, costCenterMap]);
 
     // A auditoria roda sobre todo o escopo (fuso por local e jornadas dependem do conjunto); os filtros vêm depois.
     const fenceHealth = useMemo(() => buildCarolFenceHealth(basePunches), [basePunches]);
@@ -165,8 +164,6 @@ const ClockinAuditView: React.FC<Props> = ({ user, headcountRecords }) => {
         );
     }, [audited, regional, costCenter, search]);
 
-    const summary = useMemo(() => summarizeAudit(filtered), [filtered]);
-
     const openEmployee = (cpf: string) => {
         setEmployeeCpf(cpf);
         setView('employee');
@@ -176,7 +173,9 @@ const ClockinAuditView: React.FC<Props> = ({ user, headcountRecords }) => {
         ? `Pré-visualização de ${preview.fileName} · ${formatPunchDate(preview.result.periodStart!)} a ${formatPunchDate(preview.result.periodEnd!)} (não salvo)`
         : `Batidas salvas no portal · competência ${formatCompetencyLabel(competency)} (${formatPunchDate(range.start)} a ${formatPunchDate(range.end)})`;
 
-    const showFilters = view !== 'import';
+    // Cercas não dependem de competência: em Configurações não há período nem filtros de batidas.
+    const isSettings = view === 'settings';
+    const showFilters = view !== 'import' && !isSettings;
     const empty = !loading && basePunches.length === 0;
 
     return (
@@ -194,7 +193,7 @@ const ClockinAuditView: React.FC<Props> = ({ user, headcountRecords }) => {
                     ))}
                 </div>
 
-                <div className="flex items-center gap-2 text-xs text-gray-600 xl:ml-auto">
+                {!isSettings && <div className="flex items-center gap-2 text-xs text-gray-600 xl:ml-auto">
                     {preview ? (
                         <>
                             <Eye size={14} className="text-amber-600" />
@@ -210,7 +209,7 @@ const ClockinAuditView: React.FC<Props> = ({ user, headcountRecords }) => {
                             <button onClick={() => void loadPortal()} className="p-1 rounded-lg border border-gray-200 hover:bg-gray-50" title="Recarregar"><RefreshCw size={14} /></button>
                         </>
                     )}
-                </div>
+                </div>}
             </div>
 
             {showFilters && (
@@ -236,7 +235,7 @@ const ClockinAuditView: React.FC<Props> = ({ user, headcountRecords }) => {
                 </div>
             )}
 
-            {loadError && !preview && view !== 'import' && (
+            {loadError && !preview && view !== 'import' && !isSettings && (
                 <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 flex items-start gap-2">
                     <XCircle size={18} className="shrink-0 mt-0.5" /> {loadError}
                 </div>
@@ -246,6 +245,7 @@ const ClockinAuditView: React.FC<Props> = ({ user, headcountRecords }) => {
                 <ClockinImport
                     user={user}
                     canSave={canAdmin}
+                    costCenterMap={costCenterMap}
                     onPreview={(result, fileName) => {
                         setPreview({ result, fileName });
                         setView('overview');
@@ -261,7 +261,7 @@ const ClockinAuditView: React.FC<Props> = ({ user, headcountRecords }) => {
                     <Loader2 size={22} className="animate-spin" /> Carregando batidas...
                 </div>
             ) : view === 'settings' ? (
-                // As configurações (cercas) não dependem de haver batidas na competência.
+                // As configurações (cercas e centros de custo) não dependem de haver batidas na competência.
                 <ClockinSettings
                     user={user}
                     canEdit={canAdmin}
@@ -269,6 +269,8 @@ const ClockinAuditView: React.FC<Props> = ({ user, headcountRecords }) => {
                     fenceHealth={fenceHealth}
                     locationFences={locationFences}
                     onFencesChange={setLocationFences}
+                    ccMappings={ccMappings}
+                    onCcMappingsChange={setCcMappings}
                 />
             ) : empty ? (
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-10 text-center">
@@ -279,14 +281,7 @@ const ClockinAuditView: React.FC<Props> = ({ user, headcountRecords }) => {
             ) : (
                 <>
                     {view === 'overview' && (
-                        <ClockinOverview
-                            audited={filtered}
-                            summary={summary}
-                            rmStatus={rmStatus}
-                            onSelectAlert={code => { setAlertCode(code); setView('punches'); }}
-                            onSelectEmployee={openEmployee}
-                            onGoToFences={() => setView('settings')}
-                        />
+                        <ClockinOverview audited={filtered} />
                     )}
                     {view === 'punches' && (
                         <ClockinPunchTable audited={filtered} locationFences={locationFences} alertCode={alertCode} onAlertCodeChange={setAlertCode} onSelectEmployee={openEmployee} />

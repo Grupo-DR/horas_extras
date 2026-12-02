@@ -69,23 +69,17 @@ describe('rmEmployees', () => {
         });
     });
 
-    it('acusa CC da Carol diferente do RM, respeitando o 1001 e o código antigo 20xx', () => {
+    it('resume a cobertura do cruzamento com o RM (pelo CPF e pelo nome)', () => {
         const directory = buildRmDirectory([], [
             { chapa: '1', nome: 'Fulano de Tal', funcao: 'Oficial', costCenter: '3019.03' },
             { chapa: '2', nome: 'Beltrano', funcao: 'Analista', costCenter: '106.01' }
         ], '2026-10-15', [rmEmp({ cpf: '33333333333', nome: 'Ciclano', codCCusto: '2019' })]);
-
-        const [diverge] = auditPunches([makePunch({ costCenter: '301806', carolCostCenter: '301806' })], { rmDirectory: directory });
-        expect(codes(diverge)).toContain('COST_CENTER_MISMATCH');
-
-        const [grouped] = auditPunches([makePunch({ name: 'Beltrano', cpf: '2', costCenter: '1001', carolCostCenter: '1001' })], { rmDirectory: directory });
-        expect(codes(grouped)).not.toContain('COST_CENTER_MISMATCH');
-
-        const [oldCode] = auditPunches([makePunch({ name: 'Ciclano', cpf: '33333333333', costCenter: '301903', carolCostCenter: '301903' })], { rmDirectory: directory });
-        expect(codes(oldCode)).not.toContain('COST_CENTER_MISMATCH');
-        expect(codes(oldCode)).not.toContain('NOT_IN_RM');
-
-        expect(summarizeAudit([diverge, grouped, oldCode]).rmCoverage).toMatchObject({ matched: 3, matchedByCpf: 1, mismatched: 1 });
+        const audited = auditPunches([
+            makePunch({ costCenter: '301806', carolCostCenter: '301806' }),
+            makePunch({ name: 'Beltrano', cpf: '2', costCenter: '1001', carolCostCenter: '1001' }),
+            makePunch({ name: 'Ciclano', cpf: '33333333333', costCenter: '301903', carolCostCenter: '301903' }),
+        ], { rmDirectory: directory });
+        expect(summarizeAudit(audited).rmCoverage).toMatchObject({ matched: 3, matchedByCpf: 1 });
     });
 
     it('compara cada batida com o headcount vigente na data, aceitando qualquer CC do rateio', () => {
@@ -105,27 +99,24 @@ describe('rmEmployees', () => {
             makePunch({ costCenter: '301903', carolCostCenter: '301903', punchedAt: '2026-10-06T07:00' })
         ], { rmDirectory: directory });
 
-        expect(codes(sepMain)).not.toContain('COST_CENTER_MISMATCH');
-        expect(codes(sepShared)).not.toContain('COST_CENTER_MISMATCH');
         expect(sepMain.expectedCostCenters).toEqual({
             source: 'HEADCOUNT',
             allocations: [{ costCenter: '301903', share: 0.7 }, { costCenter: '301806', share: 0.3 }]
         });
-        expect(codes(sepOther)).toContain('COST_CENTER_MISMATCH');
-        expect(sepOther.alerts.find(a => a.code === 'COST_CENTER_MISMATCH')!.detail).toContain('headcount em 12/09/2026');
-        // Em outubro o headcount diz 3044.01: bate na nova obra, diverge na antiga.
-        expect(codes(octMoved)).not.toContain('COST_CENTER_MISMATCH');
-        expect(codes(octOld)).toContain('COST_CENTER_MISMATCH');
+        expect(sepShared.expectedCostCenters).toEqual(sepMain.expectedCostCenters);
+        expect(sepOther.expectedCostCenters).toEqual(sepMain.expectedCostCenters);
+        // Em outubro o headcount diz 3044.01.
+        expect(octMoved.expectedCostCenters).toEqual({ source: 'HEADCOUNT', allocations: [{ costCenter: '304401', share: 1 }] });
+        expect(octOld.expectedCostCenters).toEqual(octMoved.expectedCostCenters);
     });
 
     it('sem headcount na data, usa o CC atual do RM e avisa a fonte', () => {
         const directory = buildRmDirectory([], [], '2026-10-15', [rmEmp({ codCCusto: '301806' })]);
         const [punch] = auditPunches([makePunch({ costCenter: '301903', carolCostCenter: '301903' })], { rmDirectory: directory });
-        expect(punch.expectedCostCenters?.source).toBe('RM_ATUAL');
-        expect(punch.alerts.find(a => a.code === 'COST_CENTER_MISMATCH')!.detail).toContain('CC atual no RM (sem headcount na data)');
+        expect(punch.expectedCostCenters).toEqual({ source: 'RM_ATUAL', allocations: [{ costCenter: '301806', share: 1 }] });
     });
 
-    it('acusa batida após a demissão e CPF fora do RM', () => {
+    it('demissão no RM e CPF fora do RM não geram alerta', () => {
         const directory = buildRmDirectory([], [], '2026-10-15', [
             rmEmp({ cpf: '11111111111', codCCusto: '301806', dataDemissao: '2026-09-30' })
         ]);
@@ -133,8 +124,9 @@ describe('rmEmployees', () => {
             makePunch({ cpf: '11111111111', punchedAt: '2026-10-01T07:00' }),
             makePunch({ cpf: '22222222222', name: 'Desconhecido', punchedAt: '2026-10-01T07:00' })
         ], { rmDirectory: directory });
-        expect(codes(dismissed)).toContain('DISMISSED_EMPLOYEE');
-        expect(dismissed.worstSeverity).toBe('high');
-        expect(codes(missing)).toContain('NOT_IN_RM');
+        expect(dismissed.alerts.every(a => a.severity !== 'high')).toBe(true);
+        expect(dismissed.rm?.employee?.dataDemissao).toBe('2026-09-30');
+        expect(codes(missing)).toEqual(codes(dismissed));
+        expect(missing.rm?.status).toBe('NOT_FOUND');
     });
 });

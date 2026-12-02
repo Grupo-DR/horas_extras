@@ -4,6 +4,26 @@ Todas as mudanças relevantes do DR Nexus, da mais nova para a mais antiga.
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões em [SemVer](https://semver.org/lang/pt-BR/). Regra completa: README, seção "Versionamento".
 
+## [1.11.0] - 2026-12-02
+
+### Adicionado
+- **Auditoria de Ponto: nova tela inicial** — índice de aderência à cerca, rosca com batidas dentro × fora
+  (quantidade e %), batidas por faixa de horário (madrugada, manhã, tarde, noite) e tabela de aderência
+  por centro de custo.
+- **Auditoria de Ponto: de-para de centros de custo** em Configurações — cada CC da Carol aponta para um CC
+  do Capital Humano (lista completa dos CCs do Capital Humano), com ajuste manual e "Restaurar padrão".
+
+### Alterado
+- Alerta "Hora do celular alterada" só quando a hora do celular difere mais de 30 min da hora do GPS
+  (antes disparava com diferenças de milissegundos). Detalhe da batida mostra a diferença hora × GPS.
+- Alertas revistos: fuso diferente e envio tardio (agora acima de 24 h) passam a média; batida não
+  processada passa a baixa. Saíram horário automático desligado, foto aprovada manualmente, sem recibo,
+  CPF fora do RM, CC diferente do RM, CC não cadastrado e batida após demissão.
+- Configurações sem seletor de período; lista de cercas e tabela de aderência mais baixas, com rolagem.
+
+### Segurança
+- Regra do Firestore para `hc_clockin_cc_map` (só quem tem a Auditoria de Ponto liberada).
+
 ## [1.10.0] - 2026-12-01
 
 ### Adicionado

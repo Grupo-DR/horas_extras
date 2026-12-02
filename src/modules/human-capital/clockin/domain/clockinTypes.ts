@@ -65,15 +65,20 @@ export interface ClockinPunch {
     timezoneMode: ClockinTimezoneMode;
     /** "Data e hora atualizados automaticamente" */
     autoDateTime: boolean;
-    /** "Define se a data / hora é diferente do GPS" */
+    /**
+     * "Define se a data / hora é diferente do GPS". A Carol marca qualquer diferença, até de
+     * milissegundos — não serve como alerta; o alerta usa gpsTimeDiffMs.
+     */
     dateDiffersFromGps: boolean;
+    /** Diferença (ms) entre a hora do GPS e a hora do celular; null se a coluna não vier. */
+    gpsTimeDiffMs?: number | null;
     timeProvider: string;
     receiptSentAt: string | null;
     receiptMethod: string | null;
     /** Minutos entre a batida e a primeira sincronização (batida offline). */
     firstSyncDelayMin: number | null;
     section: string;
-    /** CC do portal (TOTVS, já traduzido de CAROL_CC_ALIASES), sem pontos. */
+    /** CC do Capital Humano (TOTVS), sem pontos — o CC da Carol traduzido pelo de-para de Configurações. */
     costCenter: string;
     /** CC como veio da Carol, sem pontos (difere de costCenter quando há tradução). */
     carolCostCenter: string;
@@ -125,6 +130,16 @@ export interface ClockinLocationFence {
     updatedBy?: string;
 }
 
+/** Ajuste do de-para "CC da Carol → CC do Capital Humano" (Document ID = carolCode). */
+export interface ClockinCostCenterMapping {
+    /** Código do CC como vem na batida da Carol, sem pontos (ex.: "1004"). */
+    carolCode: string;
+    /** CC do Capital Humano (ccNorm do CC_MASTER, sem pontos). */
+    costCenter: string;
+    updatedAt?: string;
+    updatedBy?: string;
+}
+
 // ─── Auditoria ──────────────────────────────────────────────────────────────
 
 export type ClockinSeverity = 'high' | 'medium' | 'low';
@@ -133,18 +148,12 @@ export type ClockinAlertCode =
     | 'TIME_TAMPER'
     | 'TIMEZONE_MISMATCH'
     | 'LATE_SYNC'
-    | 'PHOTO_APPROVED'
     | 'OUTSIDE_FENCE'
     | 'GPS_UNAVAILABLE'
     | 'GPS_LOW_ACCURACY'
     | 'NOT_PROCESSED'
-    | 'NO_RECEIPT'
     | 'ODD_PUNCHES'
-    | 'REPEATED_PUNCH'
-    | 'UNKNOWN_COST_CENTER'
-    | 'COST_CENTER_MISMATCH'
-    | 'DISMISSED_EMPLOYEE'
-    | 'NOT_IN_RM';
+    | 'REPEATED_PUNCH';
 
 export interface ClockinAlert {
     code: ClockinAlertCode;

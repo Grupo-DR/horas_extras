@@ -30,16 +30,24 @@ describe('clockinAudit', () => {
         expect(audited[0].worstSeverity).toBeNull();
     });
 
-    it('detecta hora alterada, envio tardio, foto aprovada e falta de recibo', () => {
+    it('hora do celular × GPS: só acima de 30 min; a marcação da Carol sozinha não gera alerta', () => {
+        const [entry] = pair();
+        const run = (overrides: Partial<typeof entry>) => codes(auditPunches([{ ...entry, ...overrides }])[0]);
+        expect(run({ dateDiffersFromGps: true, gpsTimeDiffMs: 2 })).not.toContain('TIME_TAMPER');
+        expect(run({ gpsTimeDiffMs: 30 * 60_000 })).not.toContain('TIME_TAMPER');
+        expect(run({ gpsTimeDiffMs: -31 * 60_000 })).toContain('TIME_TAMPER');
+        expect(run({ gpsTimeDiffMs: null })).not.toContain('TIME_TAMPER');
+    });
+
+    it('envio tardio só acima de 24 h; horário automático, foto aprovada e recibo não geram alerta', () => {
         const [entry, exit] = pair();
         const audited = auditPunches([
-            { ...entry, autoDateTime: false, firstSyncDelayMin: 300 },
-            { ...exit, mode: 'PHOTO_APPROVED', faceScore: 0, receiptMethod: 'Nothing' }
+            { ...entry, autoDateTime: false, firstSyncDelayMin: 25 * 60 },
+            { ...exit, mode: 'PHOTO_APPROVED', faceScore: 0, receiptMethod: 'Nothing', firstSyncDelayMin: 300 }
         ]);
-        expect(codes(audited[0])).toEqual(expect.arrayContaining(['TIME_TAMPER', 'LATE_SYNC']));
-        expect(audited[0].worstSeverity).toBe('high');
-        expect(codes(audited[1])).toEqual(expect.arrayContaining(['PHOTO_APPROVED', 'NO_RECEIPT']));
-        expect(audited[1].worstSeverity).toBe('medium');
+        expect(codes(audited[0])).toEqual(['LATE_SYNC']);
+        expect(audited[0].worstSeverity).toBe('medium');
+        expect(codes(audited[1])).toEqual([]);
     });
 
     it('detecta fuso diferente do usado no local', () => {
@@ -142,19 +150,12 @@ describe('clockinAudit', () => {
         expect(sites[1].lon).toBeCloseTo(-46.7, 2);
     });
 
-    it('acusa CC que não existe no TOTVS', () => {
-        const audited = auditPunches(pair().map(p => ({ ...p, costCenter: '9999', carolCostCenter: '9999' })));
-        expect(codes(audited[0])).toContain('UNKNOWN_COST_CENTER');
-        expect(codes(auditPunches(pair())[0])).not.toContain('UNKNOWN_COST_CENTER');
-    });
-
     it('resume a auditoria', () => {
         const [entry, exit] = pair();
-        const summary = summarizeAudit(auditPunches([entry, { ...exit, mode: 'PHOTO_APPROVED', faceScore: 0 }]));
+        const summary = summarizeAudit(auditPunches([entry, { ...exit, firstSyncDelayMin: 25 * 60 }]));
         expect(summary.punchCount).toBe(2);
         expect(summary.employeeCount).toBe(1);
         expect(summary.punchesWithAlert).toBe(1);
-        expect(summary.byCode.PHOTO_APPROVED).toBe(1);
-        expect(summary.avgFaceScore).toBe(10);
+        expect(summary.byCode.LATE_SYNC).toBe(1);
     });
 });

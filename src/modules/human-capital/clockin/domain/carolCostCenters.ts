@@ -1,13 +1,16 @@
-import { CC_MAP, normalizeCC } from '../../data/ccMaster';
+import { CC_MAP, getCCRegional, normalizeCC } from '../../data/ccMaster';
+import { ClockinCostCenterMapping, ClockinPunch } from './clockinTypes';
+
+/** De-para CC da Carol (normalizado) → CC do Capital Humano (ccNorm do CC_MASTER). */
+export type CarolCostCenterMap = Record<string, string>;
 
 /**
- * Códigos de centro de custo que a Carol usa e que não batem com o TOTVS RM.
- * Só a Auditoria de Ponto traduz — o CC_MASTER (horas extras, headcount) não muda.
- *
- * Carol (normalizado) → TOTVS (ccNorm do CC_MASTER). Padrão das obras: 20xx → 30xx.01.
+ * De-para padrão: códigos que a Carol usa e que não batem com o TOTVS RM. Pode ser ajustado em
+ * Configurações (coleção hc_clockin_cc_map), que tem prioridade. Só a Auditoria de Ponto traduz —
+ * o CC_MASTER (horas extras, headcount) não muda. Padrão das obras: 20xx → 30xx.01.
  * Conferido contra a base salarial do RM (jan/2026): nº de pessoas por CC compatível.
  */
-export const CAROL_CC_ALIASES: Record<string, string> = {
+export const DEFAULT_CAROL_CC_MAP: CarolCostCenterMap = {
     '1002': '300001', // 3000.01 Gestão de Ativos
     '1003': '10301',  // 103.01 Comercial
     '1004': '10401',  // 104.01 Capital Humano
@@ -33,41 +36,28 @@ export interface ResolvedCostCenter {
     known: boolean;
 }
 
-export const resolveCarolCostCenter = (raw: string): ResolvedCostCenter => {
+export const resolveCarolCostCenter = (raw: string, map: CarolCostCenterMap = DEFAULT_CAROL_CC_MAP): ResolvedCostCenter => {
     const carolCostCenter = normalizeCC(raw.trim());
-    const costCenter = CAROL_CC_ALIASES[carolCostCenter] ?? carolCostCenter;
+    const costCenter = map[carolCostCenter] ?? carolCostCenter;
     return { costCenter, carolCostCenter, known: !!CC_MAP[costCenter] };
 };
 
-/** CCs da Carol que agrupam vários CCs do RM: qualquer um deles conta como o mesmo. */
-const CAROL_CC_GROUPS: Record<string, string[]> = {
-    '1001': ['1001', '10101', '10104', '10601'] // Adm. Financeiro, TI, Suprimentos
-};
-
-/** O CC do RM é o mesmo da batida (considerando os agrupamentos da Carol)? */
-export const costCentersMatch = (
-    punch: { costCenter: string; carolCostCenter: string },
-    rmCostCenter: string
-): boolean => {
-    const rm = normalizeCC(rmCostCenter);
-    if (!rm) return true;
-    const resolvedRm = CAROL_CC_ALIASES[rm] ?? rm;
-    if (rm === punch.costCenter || resolvedRm === punch.costCenter || rm === punch.carolCostCenter) return true;
-    const group = CAROL_CC_GROUPS[punch.carolCostCenter] || CAROL_CC_GROUPS[punch.costCenter];
-    if (group && (group.includes(rm) || group.includes(resolvedRm))) return true;
-    return sameObraOldCode(rm, punch.costCenter) || sameObraOldCode(rm, punch.carolCostCenter);
-};
+/** De-para vigente: o padrão com os ajustes feitos em Configurações por cima. */
+export const buildCostCenterMap = (mappings: ClockinCostCenterMapping[]): CarolCostCenterMap => ({
+    ...DEFAULT_CAROL_CC_MAP,
+    ...Object.fromEntries(mappings.map(m => [normalizeCC(m.carolCode), normalizeCC(m.costCenter)])),
+});
 
 /**
- * O cadastro de funcionários do RM usa o código antigo da obra ("2019"), sem a
- * subdivisão; no CC_MASTER a obra é "3019.01", "3019.03"... Mesma obra = mesmo "19".
+ * Reaplica o de-para às batidas (pelo CC da Carol guardado em cada uma). Assim um ajuste em
+ * Configurações vale também para batidas já importadas, sem reimportar.
  */
-const sameObraOldCode = (oldCode: string, costCenter: string): boolean => {
-    const match = /^20(\d{2})$/.exec(oldCode);
-    return !!match && costCenter.startsWith(`30${match[1]}`);
-};
+export const applyCostCenterMap = <T extends ClockinPunch>(punches: T[], map: CarolCostCenterMap): T[] =>
+    punches.map(p => {
+        const { costCenter } = resolveCarolCostCenter(p.carolCostCenter, map);
+        return costCenter === p.costCenter ? p : { ...p, costCenter, regional: costCenter ? getCCRegional(costCenter) : 'Outros' };
+    });
 
-export const isKnownCostCenter =(costCenter: string): boolean => !!CC_MAP[costCenter];
 
 /** Nome do CC na auditoria, com aviso quando não existe no cadastro TOTVS. */
 export const getClockinCCName = (costCenter: string): string => {

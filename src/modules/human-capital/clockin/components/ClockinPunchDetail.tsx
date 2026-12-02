@@ -27,6 +27,14 @@ const Field: React.FC<{ label: string; value: React.ReactNode }> = ({ label, val
 
 const yesNo = (v: boolean) => (v ? 'Sim' : 'Não');
 
+/** Diferença entre a hora do celular e a do GPS: "2 ms", "12 s", "35 min". */
+const formatGpsDiff = (ms: number): string => {
+    const abs = Math.abs(ms);
+    if (abs < 1_000) return `${Math.round(abs)} ms`;
+    if (abs < 60_000) return `${Math.round(abs / 1_000)} s`;
+    return `${Math.round(abs / 60_000)} min`;
+};
+
 const punchColor = (p: AuditedPunch) => MAP_COLORS.punch[p.worstSeverity ?? 'none'];
 
 const LegendItem: React.FC<{ color: string; label: string; dashed?: boolean; dot?: boolean }> = ({ color, label, dashed, dot }) => (
@@ -185,7 +193,7 @@ const ClockinPunchDetail: React.FC<{ punch: AuditedPunch; sites?: ClockinSite[] 
             <Field label="Sincronizada em" value={p.syncedAtMs ? new Date(p.syncedAtMs).toLocaleString('pt-BR') : '-'} />
             <Field label="Atraso 1ª sincronização" value={p.firstSyncDelayMin !== null ? `${p.firstSyncDelayMin} min` : '-'} />
             <Field label="Hora automática" value={yesNo(p.autoDateTime)} />
-            <Field label="Hora ≠ GPS" value={yesNo(p.dateDiffersFromGps)} />
+            <Field label="Diferença hora × GPS" value={p.gpsTimeDiffMs == null ? '–' : formatGpsDiff(p.gpsTimeDiffMs)} />
             <Field label="Fuso automático" value={p.timezoneMode === 'ENABLED' ? 'Habilitado' : p.timezoneMode === 'DISABLED' ? 'Desabilitado' : 'Inexistente'} />
             <Field label="Fonte da hora" value={p.timeProvider} />
             <Field label="NSR" value={p.nsr} />
