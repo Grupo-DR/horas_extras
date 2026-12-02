@@ -64,7 +64,7 @@ export const FENCE_BADGE: Record<ClockinFenceStatus, string> = {
 };
 
 export const FENCE_SOURCE_LABEL: Record<ClockinFenceSource, string> = {
-    SITE: 'Cerca da obra (portal)',
+    SITE: 'Cerca do local (portal)',
     CAROL: 'Cerca da Carol',
     CAROL_MISCONFIGURED: 'Cerca da Carol com problema — não avaliada',
     NONE: 'Sem avaliação'

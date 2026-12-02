@@ -479,12 +479,15 @@ service cloud.firestore {
         data.importId is string;
     }
 
-    function validCHClockinFences(data) {
-      return data.keys().hasAll(['costCenter', 'regional', 'sites']) &&
-        data.costCenter is string &&
-        data.regional is string &&
-        data.sites is list &&
-        data.sites.size() <= 50;
+    // Cerca de um local de cadastro (Document ID = código do local). Sem coordenadas = cerca incompleta.
+    function validCHClockinLocation(data, code) {
+      return data.keys().hasAll(['code', 'name', 'lat', 'lon', 'radius']) &&
+        data.code is string && data.code.size() > 0 && data.code.size() <= 20 &&
+        data.code == code &&
+        data.name is string && data.name.size() <= 120 &&
+        (data.lat == null || (data.lat is number && data.lat >= -90 && data.lat <= 90)) &&
+        (data.lon == null || (data.lon is number && data.lon >= -180 && data.lon <= 180)) &&
+        data.radius is number && data.radius >= 0 && data.radius <= 50000;
     }
 
     match /hc_clockin_days/{dayId} {
@@ -499,9 +502,9 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    match /hc_clockin_fences/{costCenter} {
+    match /hc_clockin_locations/{code} {
       allow read: if isAuthenticated() && canAccessClockinAudit();
-      allow create, update: if isAuthenticated() && canAccessClockinAudit() && validCHClockinFences(request.resource.data);
+      allow create, update: if isAuthenticated() && canAccessClockinAudit() && validCHClockinLocation(request.resource.data, code);
       allow delete: if isAuthenticated() && canAccessClockinAudit();
     }
 

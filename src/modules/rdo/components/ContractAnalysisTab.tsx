@@ -109,7 +109,7 @@ export const ContractAnalysisTab: React.FC<ContractAnalysisTabProps> = ({ projec
       <div className="glass-panel p-12 rounded-3xl border border-slate-200 text-center bg-slate-50 border-dashed animate-fade-in">
         <Info className="w-12 h-12 text-slate-400 mx-auto mb-4 opacity-30" />
         <p className="text-slate-500 font-medium">Não há dados suficientes para a análise.</p>
-        <p className="text-slate-500 text-sm mt-2">Certifique-se de preencher as datas e medições mensais na aba "Dados do Contrato".</p>
+        <p className="text-slate-500 text-sm mt-2">Preencha as datas e os períodos com as medições em "Dados financeiros".</p>
       </div>
     );
   }

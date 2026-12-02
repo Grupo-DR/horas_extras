@@ -4,7 +4,7 @@ import {
     CarolFenceProblem,
     ClockinAlert,
     ClockinAlertCode,
-    ClockinCostCenterFences,
+    ClockinLocationFence,
     ClockinFenceSource,
     ClockinFenceStatus,
     ClockinPunch,
@@ -12,6 +12,7 @@ import {
     ClockinSite
 } from './clockinTypes';
 import { costCentersMatch, isKnownCostCenter } from './carolCostCenters';
+import { buildFenceIndex, LocationFenceIndex, sitesForPunch } from './locationFences';
 import {
     ExpectedCostCenters,
     ExpectedCostCenterSource,
@@ -54,7 +55,7 @@ export const CLOCKIN_THRESHOLDS = {
     unlimitedRadiusMeters: 50_000,
     /** Mediana das batidas mais longe que isso do centro: cerca não é a do local de trabalho. */
     farFromPunchesMeters: 10_000,
-    /** Folga máxima dada pela precisão do GPS ao avaliar a cerca da obra. */
+    /** Folga máxima dada pela precisão do GPS ao avaliar a cerca do local. */
     maxAccuracyToleranceMeters: 100
 };
 
@@ -252,7 +253,7 @@ export const buildCarolFenceHealth = (punches: ClockinPunch[]): CarolFenceHealth
 };
 
 /**
- * Batida contra as cercas da obra: dentro se estiver em qualquer uma, com folga
+ * Batida contra as cercas informadas: dentro se estiver em qualquer uma, com folga
  * da precisão do GPS (até 100 m). Distância = da cerca mais próxima. Sem GPS → null.
  */
 export const evaluateSites = (
@@ -280,15 +281,15 @@ interface FenceResolution {
 
 /**
  * Cerca considerada na auditoria:
- * 1. Cerca da obra cadastrada no portal para o CC (recalcula pelas coordenadas do celular);
- * 2. Senão, o status da Carol — desde que a cerca do local não tenha problema de configuração.
+ * 1. Cerca do local de cadastro, cadastrada no portal (recalcula pelas coordenadas do celular);
+ * 2. Senão, o status da Carol — desde que a cerca do local na Carol não tenha problema de configuração.
  */
 export const resolveFence = (
     punch: ClockinPunch,
-    siteFences: Map<string, ClockinCostCenterFences>,
+    fenceIndex: LocationFenceIndex,
     misconfiguredLocations: Set<string>
 ): FenceResolution => {
-    const sites = siteFences.get(punch.costCenter)?.sites || [];
+    const sites = sitesForPunch(punch, fenceIndex);
     if (sites.length > 0) {
         const result = evaluateSites(punch, sites);
         if (!result) return { status: 'NOT_EVALUATED', source: 'SITE', distance: null };
@@ -346,7 +347,8 @@ export const groupShifts = <T extends ClockinPunch>(punches: T[]): Array<{ cpf: 
 };
 
 export interface AuditOptions {
-    siteFences?: ClockinCostCenterFences[];
+    /** Cercas por local cadastradas no portal; valem no lugar das da Carol. */
+    locationFences?: ClockinLocationFence[];
     fenceHealth?: CarolFenceHealth[];
     /** Diretório do RM (buildRmDirectory) para achar chapa e CC de cada pessoa. */
     rmDirectory?: RmDirectory;
@@ -356,7 +358,7 @@ export interface AuditOptions {
 export const auditPunches = (punches: ClockinPunch[], options: AuditOptions = {}): AuditedPunch[] => {
     const health = options.fenceHealth ?? buildCarolFenceHealth(punches);
     const misconfigured = new Set(health.filter(h => h.problems.length > 0).map(h => h.key));
-    const siteFences = new Map((options.siteFences || []).map(f => [f.costCenter, f]));
+    const fenceIndex = buildFenceIndex(options.locationFences ?? []);
 
     // Fuso esperado por local = o mais comum entre as batidas do local.
     const gmtByLocation = new Map<string, string>();
@@ -398,9 +400,9 @@ export const auditPunches = (punches: ClockinPunch[], options: AuditOptions = {}
 
         if (p.mode === 'PHOTO_APPROVED') alerts.push(alert('PHOTO_APPROVED', 'Sem reconhecimento facial automático.'));
 
-        const fence = resolveFence(p, siteFences, misconfigured);
+        const fence = resolveFence(p, fenceIndex, misconfigured);
         if (fence.status === 'OUTSIDE') {
-            const where = fence.source === 'SITE' ? 'da obra' : 'da Carol';
+            const where = fence.source === 'SITE' ? 'do local' : 'da Carol';
             alerts.push(alert('OUTSIDE_FENCE', fence.distance !== null ? `A ${formatDistance(fence.distance)} da cerca ${where}.` : `Fora da cerca ${where}.`));
         }
 

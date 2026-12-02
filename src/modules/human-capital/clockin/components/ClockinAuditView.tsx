@@ -10,22 +10,22 @@ import { getClockinCCName } from '../domain/carolCostCenters';
 import { isCostCenterInHumanCapitalScope } from '../../utils/scopeFilters';
 import { formatCompetencyLabel, getCompetencyRange, getPlanningCompetency } from '../../utils/planningWorkflow';
 import { auditPunches, buildCarolFenceHealth, summarizeAudit } from '../domain/clockinAudit';
-import { ClockinAlertCode, ClockinCostCenterFences, ClockinParseResult, ClockinPunch } from '../domain/clockinTypes';
-import { getClockinImports, getClockinPunches, getSiteFences } from '../services/clockinStore';
+import { ClockinAlertCode, ClockinLocationFence, ClockinParseResult, ClockinPunch } from '../domain/clockinTypes';
+import { getClockinImports, getClockinPunches, getLocationFences } from '../services/clockinStore';
 import ClockinOverview from './ClockinOverview';
 import ClockinPunchTable from './ClockinPunchTable';
 import ClockinEmployeeTimeline from './ClockinEmployeeTimeline';
-import ClockinFences from './ClockinFences';
+import ClockinSettings from './settings/ClockinSettings';
 import ClockinImport from './ClockinImport';
 import { formatInt, formatPunchDate } from './clockinFormat';
 
-type View = 'overview' | 'punches' | 'employee' | 'fences' | 'import';
+type View = 'overview' | 'punches' | 'employee' | 'settings' | 'import';
 
 const VIEWS: Array<{ key: View; label: string }> = [
     { key: 'overview', label: 'Visão geral' },
     { key: 'punches', label: 'Batidas' },
     { key: 'employee', label: 'Por colaborador' },
-    { key: 'fences', label: 'Cercas' },
+    { key: 'settings', label: 'Configurações' },
     { key: 'import', label: 'Importar' }
 ];
 
@@ -81,7 +81,7 @@ const ClockinAuditView: React.FC<Props> = ({ user, headcountRecords }) => {
     const [view, setView] = useState<View>('overview');
     const [competency, setCompetency] = useState(() => getPlanningCompetency(todayKey()));
     const [portalPunches, setPortalPunches] = useState<ClockinPunch[]>([]);
-    const [siteFences, setSiteFences] = useState<ClockinCostCenterFences[]>([]);
+    const [locationFences, setLocationFences] = useState<ClockinLocationFence[]>([]);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [preview, setPreview] = useState<{ result: ClockinParseResult; fileName: string } | null>(null);
@@ -98,13 +98,15 @@ const ClockinAuditView: React.FC<Props> = ({ user, headcountRecords }) => {
     const loadPortal = useCallback(async () => {
         setLoading(true);
         setLoadError(null);
+        // As cercas carregam à parte: sem elas a auditoria ainda funciona com as cercas da Carol.
+        getLocationFences()
+            .then(setLocationFences)
+            .catch(e => {
+                console.error('Falha ao carregar as cercas por local', e);
+                setLocationFences([]);
+            });
         try {
-            const [punches, fences] = await Promise.all([
-                getClockinPunches(range.start, range.end, user.scope),
-                getSiteFences(user.scope)
-            ]);
-            setPortalPunches(punches);
-            setSiteFences(fences);
+            setPortalPunches(await getClockinPunches(range.start, range.end, user.scope));
         } catch (e) {
             console.error('Falha ao carregar auditoria de ponto', e);
             setPortalPunches([]);
@@ -140,8 +142,8 @@ const ClockinAuditView: React.FC<Props> = ({ user, headcountRecords }) => {
         return buildRmDirectory(headcountRecords, globalEmployees, refDate, rmEmployees);
     }, [headcountRecords, globalEmployees, basePunches, rmEmployees]);
     const audited = useMemo(
-        () => auditPunches(basePunches, { siteFences, fenceHealth, rmDirectory }),
-        [basePunches, siteFences, fenceHealth, rmDirectory]
+        () => auditPunches(basePunches, { locationFences, fenceHealth, rmDirectory }),
+        [basePunches, locationFences, fenceHealth, rmDirectory]
     );
 
     const options = useMemo(() => ({
@@ -258,6 +260,16 @@ const ClockinAuditView: React.FC<Props> = ({ user, headcountRecords }) => {
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-10 flex items-center justify-center gap-3 text-blue-700">
                     <Loader2 size={22} className="animate-spin" /> Carregando batidas...
                 </div>
+            ) : view === 'settings' ? (
+                // As configurações (cercas) não dependem de haver batidas na competência.
+                <ClockinSettings
+                    user={user}
+                    canEdit={canAdmin}
+                    audited={filtered}
+                    fenceHealth={fenceHealth}
+                    locationFences={locationFences}
+                    onFencesChange={setLocationFences}
+                />
             ) : empty ? (
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-10 text-center">
                     <p className="text-base font-bold text-slate-800">Nenhuma batida nesta competência</p>
@@ -273,23 +285,13 @@ const ClockinAuditView: React.FC<Props> = ({ user, headcountRecords }) => {
                             rmStatus={rmStatus}
                             onSelectAlert={code => { setAlertCode(code); setView('punches'); }}
                             onSelectEmployee={openEmployee}
-                            onGoToFences={() => setView('fences')}
+                            onGoToFences={() => setView('settings')}
                         />
                     )}
                     {view === 'punches' && (
-                        <ClockinPunchTable audited={filtered} siteFences={siteFences} alertCode={alertCode} onAlertCodeChange={setAlertCode} onSelectEmployee={openEmployee} />
+                        <ClockinPunchTable audited={filtered} locationFences={locationFences} alertCode={alertCode} onAlertCodeChange={setAlertCode} onSelectEmployee={openEmployee} />
                     )}
-                    {view === 'employee' && <ClockinEmployeeTimeline audited={filtered} siteFences={siteFences} cpf={employeeCpf} onCpfChange={setEmployeeCpf} />}
-                    {view === 'fences' && (
-                        <ClockinFences
-                            user={user}
-                            canEdit={canAdmin}
-                            audited={filtered}
-                            fenceHealth={fenceHealth}
-                            siteFences={siteFences}
-                            onFencesChange={setSiteFences}
-                        />
-                    )}
+                    {view === 'employee' && <ClockinEmployeeTimeline audited={filtered} locationFences={locationFences} cpf={employeeCpf} onCpfChange={setEmployeeCpf} />}
                 </>
             )}
         </div>

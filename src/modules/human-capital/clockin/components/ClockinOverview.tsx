@@ -141,12 +141,12 @@ const ClockinOverview: React.FC<Props> = ({ audited, summary, rmStatus, onSelect
                             </p>
                             <p className="text-xs text-orange-700 mt-0.5">
                                 A cerca da Carol é a do local de cadastro do colaborador, não a da obra, e várias estão mal configuradas.
-                                Essas batidas não geram alerta de "fora da cerca" até a cerca da obra ser cadastrada.
+                                Essas batidas não geram alerta de "fora da cerca" até a cerca do local ser cadastrada em Configurações.
                             </p>
                         </div>
                     </div>
                     <button onClick={onGoToFences} className="shrink-0 px-3 py-2 rounded-lg bg-white border border-orange-300 text-orange-800 text-xs font-bold hover:bg-orange-100">
-                        Cadastrar cercas das obras
+                        Abrir Configurações
                     </button>
                 </div>
             )}

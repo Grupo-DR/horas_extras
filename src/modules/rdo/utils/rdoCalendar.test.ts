@@ -33,7 +33,7 @@ describe('montarMes', () => {
     expect(m.semanas[0][6].iso).toBe('2026-11-01');
     expect(m.semanas.every(s => s.length === 7)).toBe(true);
     expect(m.semanas.at(-1)!.at(-1)!.iso).toBe('2026-12-06');
-    expect(m.semanas[0][0].doMes).toBe(false);
+    expect(m.semanas[0][0].ativo).toBe(false);
   });
 
   it('soma os RDOs do dia: produção, MOD/MOI, equipamentos, ocorrências e pior clima', () => {

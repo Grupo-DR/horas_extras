@@ -5,6 +5,7 @@ import { formatMoney } from '../utils';
 import { getDimensions } from '../services/firestoreService';
 import type { DimensionItem } from '../src/analytics/types/analyticsTypes';
 import { Clima, DiaCalendario, mesMaisRecente, montarMes } from '../utils/rdoCalendar';
+import { CalendarGrid } from './calendar/CalendarGrid';
 
 interface ProjectCalendarProps {
   project: Project | null;
@@ -14,8 +15,6 @@ interface ProjectCalendarProps {
 }
 
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
-const DIAS = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'];
-const DIAS_CURTOS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 
 const ICONE_CLIMA: Record<Exclude<Clima, ''>, { icon: typeof Sun; label: string; cls: string }> = {
   ENSOLARADO: { icon: Sun, label: 'Ensolarado', cls: 'text-amber-500' },
@@ -106,49 +105,29 @@ export const ProjectCalendar: React.FC<ProjectCalendarProps> = ({ project, teams
         </div>
       </header>
 
-      <div className="overflow-x-auto">
-        <div className="grid min-w-[520px] grid-cols-7">
-          {DIAS.map((d, i) => (
-            <div key={d} className="border-b border-slate-200 bg-slate-50 px-1 py-1 text-center text-[11px] font-medium text-slate-500">
-              <span title={d}>{DIAS_CURTOS[i]}</span>
-            </div>
-          ))}
-          {mes.semanas.flat().map((d, i) => {
-            const tem = d.rdos.length > 0;
-            const clima = d.clima ? ICONE_CLIMA[d.clima] : null;
-            const titulo = tem ? `${dataBr(d.iso)} — ${d.rdos.map(r => teamName(r.teamId)).join(', ')}` : undefined;
-            return (
-              <button
-                key={d.iso}
-                type="button"
-                onClick={() => abrirDia(d)}
-                disabled={!tem}
-                title={titulo}
-                className={`relative min-h-[78px] border-b border-slate-100 px-1.5 py-1 text-left text-[11px] leading-tight transition ${i % 7 !== 6 ? 'border-r' : ''} ${
-                  !d.doMes ? 'bg-slate-50/60 text-slate-300' : tem ? 'hover:bg-slate-50' : 'text-slate-400'
-                } ${selecionado === d.iso ? 'ring-2 ring-inset ring-[#0b1d4f]' : ''} disabled:cursor-default`}
-              >
-                <div className="flex items-start justify-between">
-                  <span className={`font-medium ${tem ? 'text-slate-900' : ''}`}>{d.dia}</span>
-                  <span className="flex items-center gap-1">
-                    {clima && <clima.icon className={`h-3.5 w-3.5 ${clima.cls}`} aria-label={clima.label} />}
-                    {d.ocorrencias > 0 && <AlertTriangle className="h-3.5 w-3.5 text-amber-600" aria-label={`${d.ocorrencias} ocorrência(s)`} />}
-                  </span>
-                </div>
-                {tem && (
-                  <dl className="mt-0.5 tabular-nums text-slate-700">
-                    {hasPrices && <div className="font-medium text-slate-900">{formatMoney(d.producao)}</div>}
-                    <div className="flex justify-between"><dt className="text-slate-500">MOD</dt><dd>{int(d.mod)}</dd></div>
-                    <div className="flex justify-between"><dt className="text-slate-500">MOI</dt><dd>{int(d.moi)}</dd></div>
-                    <div className="flex justify-between"><dt className="text-slate-500">EQUIP</dt><dd>{int(d.equip)}</dd></div>
-                    {d.rdos.length > 1 && <div className="text-[10px] text-slate-400">{d.rdos.length} RDOs</div>}
-                  </dl>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <CalendarGrid
+        semanas={mes.semanas}
+        podeClicar={d => d.rdos.length > 0}
+        onClickDia={abrirDia}
+        selecionado={selecionado}
+        dicaDia={d => (d.rdos.length ? `${dataBr(d.iso)} — ${d.rdos.map(r => teamName(r.teamId)).join(', ')}` : undefined)}
+        renderIndicadores={d => {
+          const clima = d.clima ? ICONE_CLIMA[d.clima] : null;
+          return <>
+            {clima && <clima.icon className={`h-3.5 w-3.5 ${clima.cls}`} aria-label={clima.label} />}
+            {d.ocorrencias > 0 && <AlertTriangle className="h-3.5 w-3.5 text-amber-600" aria-label={`${d.ocorrencias} ocorrência(s)`} />}
+          </>;
+        }}
+        renderConteudo={d => d.rdos.length > 0 && (
+          <dl className="mt-0.5 tabular-nums text-slate-700">
+            {hasPrices && <div className="font-medium text-slate-900">{formatMoney(d.producao)}</div>}
+            <div className="flex justify-between"><dt className="text-slate-500">MOD</dt><dd>{int(d.mod)}</dd></div>
+            <div className="flex justify-between"><dt className="text-slate-500">MOI</dt><dd>{int(d.moi)}</dd></div>
+            <div className="flex justify-between"><dt className="text-slate-500">EQUIP</dt><dd>{int(d.equip)}</dd></div>
+            {d.rdos.length > 1 && <div className="text-[10px] text-slate-400">{d.rdos.length} RDOs</div>}
+          </dl>
+        )}
+      />
 
       {diaSelecionado && (
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 px-4 py-2.5 text-xs">

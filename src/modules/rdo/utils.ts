@@ -4,6 +4,15 @@ export const formatMoney = (val: number) => {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val);
 };
 
+/** Valor em reais abreviado: "R$ 12,3 mil", "R$ 1,4 mi", "−R$ 850,0 mil"; "–" quando não há valor. */
+export const formatMoneyCompact = (val: number | null | undefined): string => {
+  if (val === null || val === undefined) return '–';
+  const abs = Math.abs(val);
+  const [divisor, unit] = abs >= 1e6 ? [1e6, 'mi'] : [1e3, 'mil'];
+  const number = (abs / divisor).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return `${val < 0 ? '−' : ''}R$ ${number} ${unit}`;
+};
+
 export const parseDate = (dateStr: string) => {
   const [day, month, year] = dateStr.split('/').map(Number);
   return new Date(year, month - 1, day);

@@ -1,10 +1,11 @@
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { Project, RdoModelId, Team } from '../../types';
+import type { ProjectTab } from '../constants/projectTabs';
 
 export type MainMenu = 'DASHBOARD' | 'PROJECTS' | 'CONTRACT_INTELLIGENCE' | 'PLANNING';
 export type ViewState = 'PROJECT_LIST' | 'TEAMS_LIST' | 'RDO_LIST' | 'UPLOAD_ANALYSIS';
-export type ProjectTab = 'TEAMS' | 'SERVICES' | 'LODGING' | 'EQUIPMENT' | 'ADM_LOCAL' | 'CANTEIRO' | 'FRENTE_AVANCADA';
+export type { ProjectTab };
 
 interface UiState {
   activeMenu: MainMenu;

@@ -4,6 +4,28 @@ Todas as mudanças relevantes do DR Nexus, da mais nova para a mais antiga.
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões em [SemVer](https://semver.org/lang/pt-BR/). Regra completa: README, seção "Versionamento".
 
+## [1.10.0] - 2026-12-01
+
+### Adicionado
+- **Obras: aba Saldo de contratos** — recriação do Power BI "Saldo Contratos" (DRPBI06): contrato, aditivos
+  (valor, prazo, valor e prazo, supressão) e medições mensais, com executado, saldo, prazo decorrido,
+  situação (no ritmo, atrasado, valor excedido...), ritmo e projeções, gráfico e histórico. Cálculo conferido
+  contra o Power BI nas 13 obras, sem diferenças.
+- **Obras: abas Financeiro da obra e Curva S** na tela da obra (vieram do Planejamento). O Financeiro reúne
+  contrato, aditivos e períodos com budget, forecast e medido, e a análise budget × forecast × medido.
+- **Planejamento novo:** período de medição dia a dia (ex.: 21/02 a 20/03) — tabela com budget (rateado nos
+  dias úteis), planejado por turma e real dos RDOs, e calendário com o real e os saldos em relação ao
+  planejado e ao budget. Cadastro do período (início, fim, budget, forecast) direto na tela.
+- **Auditoria de Ponto: tela Configurações** (antiga Cercas) — cercas por local de cadastro, como na Carol:
+  cadastrar, editar, excluir e importar a planilha de Localizações da Carol com prévia antes de gravar.
+
+### Alterado
+- Auditoria de Ponto: a batida é conferida com a cerca do local de cadastro do colaborador (pelo código do
+  local; sem código, pela descrição). As cercas por centro de custo foram descontinuadas. Configurações
+  abre mesmo sem batidas na competência.
+- Obras: o Planejamento ficou só com o planejamento diário; tela da obra reorganizada (registro único das
+  abas, cabeçalho, barra de abas e tabela de preços em componentes próprios).
+
 ## [1.9.0] - 2026-11-27
 
 ### Adicionado

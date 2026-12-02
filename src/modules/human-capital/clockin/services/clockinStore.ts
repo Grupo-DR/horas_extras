@@ -4,7 +4,7 @@ import { Scope } from '../../../iam/types';
 import { UserProfile } from '../../types';
 import { getScopedDocs, writeAudit } from '../../services/firestoreCH';
 import { getCCRegional } from '../../data/ccMaster';
-import { ClockinCostCenterFences, ClockinImportMeta, ClockinPunch, ClockinSite } from '../domain/clockinTypes';
+import { ClockinImportMeta, ClockinLocationFence, ClockinPunch } from '../domain/clockinTypes';
 
 /**
  * Persistência da Auditoria de Ponto.
@@ -13,11 +13,11 @@ import { ClockinCostCenterFences, ClockinImportMeta, ClockinPunch, ClockinSite }
  *   Um mês (~15 mil batidas) vira ~600 documentos em vez de 15 mil — leitura
  *   barata e escopo por CC/regional nas regras do Firestore.
  * hc_clockin_imports/{importId}: histórico dos uploads.
- * hc_clockin_fences/{cc}: cercas das obras cadastradas no portal.
+ * hc_clockin_locations/{código}: cercas por local de cadastro (mesmo cadastro de Localizações da Carol).
  */
 const COL_DAYS = 'hc_clockin_days';
 const COL_IMPORTS = 'hc_clockin_imports';
-const COL_FENCES = 'hc_clockin_fences';
+const COL_LOCATIONS = 'hc_clockin_locations';
 
 /** Margem para o limite de 1 MB por documento (~1 KB por batida). */
 const MAX_PUNCHES_PER_DOC = 800;
@@ -135,22 +135,58 @@ export const getClockinImports = async (max = 20): Promise<Array<ClockinImportMe
     return snapshot.docs.map(d => d.data() as ClockinImportMeta & { newPunches?: number });
 };
 
-export const getSiteFences = async (scope?: Scope): Promise<ClockinCostCenterFences[]> =>
-    getScopedDocs<ClockinCostCenterFences>(COL_FENCES, scope, 'costCenter');
+/** Documento da cerca: sem campos vazios (o Firestore não aceita undefined). */
+const toFenceDoc = (fence: ClockinLocationFence, user: UserProfile): ClockinLocationFence => stripUndefined({
+    code: fence.code.trim(),
+    name: fence.name.trim() || fence.code.trim(),
+    lat: fence.lat,
+    lon: fence.lon,
+    radius: fence.radius,
+    timezone: fence.timezone,
+    updatedAt: new Date().toISOString(),
+    updatedBy: user.email,
+});
 
-export const saveSiteFences = async (costCenter: string, sites: ClockinSite[], user: UserProfile): Promise<ClockinCostCenterFences> => {
-    const record: ClockinCostCenterFences = {
-        costCenter,
-        regional: getCCRegional(costCenter),
-        sites: sites.map(s => ({ name: s.name.trim() || 'Obra', lat: s.lat, lon: s.lon, radius: s.radius })),
-        updatedAt: new Date().toISOString(),
-        updatedBy: user.email
-    };
-    if (record.sites.length === 0) {
-        await deleteDoc(doc(db, COL_FENCES, costCenter));
-    } else {
-        await setDoc(doc(db, COL_FENCES, costCenter), record);
+/** O código do local é o id do documento (validado na tela: sem "/"). */
+const fenceDocId = (code: string) => code.trim();
+
+export const getLocationFences = async (): Promise<ClockinLocationFence[]> => {
+    const snapshot = await getDocs(collection(db, COL_LOCATIONS));
+    return snapshot.docs
+        .map(d => d.data() as ClockinLocationFence)
+        .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+};
+
+/** Cria ou atualiza a cerca de um local. `previousCode` permite trocar o código de uma cerca existente. */
+export const saveLocationFence = async (
+    fence: ClockinLocationFence, user: UserProfile, previousCode?: string
+): Promise<ClockinLocationFence> => {
+    const record = toFenceDoc(fence, user);
+    const batch = writeBatch(db);
+    batch.set(doc(db, COL_LOCATIONS, fenceDocId(record.code)), record);
+    if (previousCode && fenceDocId(previousCode) !== fenceDocId(record.code)) {
+        batch.delete(doc(db, COL_LOCATIONS, fenceDocId(previousCode)));
     }
-    await writeAudit('CLOCKIN_FENCE_UPDATE', { costCenter, sites: record.sites.length }, user);
+    await batch.commit();
+    await writeAudit('CLOCKIN_FENCE_UPDATE', { code: record.code, name: record.name, radius: record.radius }, user);
     return record;
+};
+
+export const deleteLocationFence = async (code: string, user: UserProfile): Promise<void> => {
+    await deleteDoc(doc(db, COL_LOCATIONS, fenceDocId(code)));
+    await writeAudit('CLOCKIN_FENCE_DELETE', { code }, user);
+};
+
+/** Grava as cercas lidas da planilha de Localizações (substitui as de mesmo código). */
+export const importLocationFences = async (
+    fences: ClockinLocationFence[], fileName: string, user: UserProfile
+): Promise<ClockinLocationFence[]> => {
+    const records = fences.map(f => toFenceDoc(f, user));
+    for (let i = 0; i < records.length; i += BATCH_SIZE) {
+        const batch = writeBatch(db);
+        records.slice(i, i + BATCH_SIZE).forEach(r => batch.set(doc(db, COL_LOCATIONS, fenceDocId(r.code)), r));
+        await batch.commit();
+    }
+    await writeAudit('CLOCKIN_FENCE_IMPORT', { fileName, fences: records.length }, user);
+    return records;
 };

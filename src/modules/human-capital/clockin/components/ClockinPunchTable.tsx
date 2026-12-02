@@ -3,7 +3,8 @@ import * as XLSX from 'xlsx';
 import { ChevronDown, ChevronRight, Download } from 'lucide-react';
 import { getClockinCCName } from '../domain/carolCostCenters';
 import { ALERT_META, EXPECTED_CC_SOURCE_LABEL, SEVERITY_ORDER } from '../domain/clockinAudit';
-import { AuditedPunch, ClockinAlertCode, ClockinCostCenterFences, ClockinFenceStatus, ClockinSeverity } from '../domain/clockinTypes';
+import { AuditedPunch, ClockinAlertCode, ClockinFenceStatus, ClockinLocationFence, ClockinSeverity } from '../domain/clockinTypes';
+import { buildFenceIndex, sitesForPunch } from '../domain/locationFences';
 import ClockinPunchDetail from './ClockinPunchDetail';
 import {
     FENCE_BADGE,
@@ -24,7 +25,7 @@ type SortKey = 'date' | 'severity' | 'score';
 
 interface Props {
     audited: AuditedPunch[];
-    siteFences: ClockinCostCenterFences[];
+    locationFences: ClockinLocationFence[];
     alertCode: ClockinAlertCode | '';
     onAlertCodeChange: (code: ClockinAlertCode | '') => void;
     onSelectEmployee: (cpf: string) => void;
@@ -72,8 +73,8 @@ const exportToExcel = (rows: AuditedPunch[]) => {
     XLSX.writeFile(workbook, `auditoria-ponto-${new Date().toISOString().slice(0, 10)}.xlsx`);
 };
 
-const ClockinPunchTable: React.FC<Props> = ({ audited, siteFences, alertCode, onAlertCodeChange, onSelectEmployee }) => {
-    const sitesByCc = useMemo(() => new Map(siteFences.map(f => [f.costCenter, f.sites])), [siteFences]);
+const ClockinPunchTable: React.FC<Props> = ({ audited, locationFences, alertCode, onAlertCodeChange, onSelectEmployee }) => {
+    const fenceIndex = useMemo(() => buildFenceIndex(locationFences), [locationFences]);
     const [severity, setSeverity] = useState<ClockinSeverity | 'any' | 'none' | ''>('');
     const [fence, setFence] = useState<ClockinFenceStatus | ''>('');
     const [mode, setMode] = useState<'FACIAL' | 'PHOTO_APPROVED' | ''>('');
@@ -209,7 +210,7 @@ const ClockinPunchTable: React.FC<Props> = ({ audited, siteFences, alertCode, on
                                     </tr>
                                     {isOpen && (
                                         <tr>
-                                            <td colSpan={7} className="p-0"><ClockinPunchDetail punch={p} sites={sitesByCc.get(p.costCenter)} /></td>
+                                            <td colSpan={7} className="p-0"><ClockinPunchDetail punch={p} sites={sitesForPunch(p, fenceIndex)} /></td>
                                         </tr>
                                     )}
                                 </React.Fragment>

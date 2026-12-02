@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { locationKey } from '../domain/clockinAudit';
-import { AuditedPunch, CarolFenceHealth, ClockinCostCenterFences, ClockinFenceStatus } from '../domain/clockinTypes';
+import { AuditedPunch, CarolFenceHealth, ClockinFenceStatus, ClockinLocationFence } from '../domain/clockinTypes';
+import { fenceSite, normalizeLocationCode } from '../domain/locationFences';
 import { FENCE_LABEL, formatInt, formatMeters, formatPunchDateTime, MAP_COLORS } from './clockinFormat';
 import ClockinMap, { MapCircle, MapPoint } from './ClockinMap';
 
@@ -20,7 +21,7 @@ type ColorMode = 'audit' | 'carol';
 interface Props {
     audited: AuditedPunch[];
     fenceHealth: CarolFenceHealth[];
-    siteFences: ClockinCostCenterFences[];
+    locationFences: ClockinLocationFence[];
     /** Local de cadastro escolhido na tabela (CarolFenceHealth.key), ou null para o Brasil todo. */
     selectedKey: string | null;
     onClearSelection: () => void;
@@ -38,10 +39,10 @@ const Swatch: React.FC<{ color: string; ring?: boolean }> = ({ color, ring }) =>
 );
 
 /**
- * Mapa do Brasil com as cercas da Carol, as cercas das obras e onde as pessoas
+ * Mapa do Brasil com as cercas da Carol, as cercas cadastradas no portal e onde as pessoas
  * realmente bateram — mostra de relance quando a cerca está num lugar e a equipe em outro.
  */
-const ClockinFencesMap: React.FC<Props> = ({ audited, fenceHealth, siteFences, selectedKey, onClearSelection }) => {
+const ClockinFencesMap: React.FC<Props> = ({ audited, fenceHealth, locationFences, selectedKey, onClearSelection }) => {
     const [showPunches, setShowPunches] = useState(true);
     const [showCarol, setShowCarol] = useState(true);
     const [showSites, setShowSites] = useState(true);
@@ -87,21 +88,24 @@ const ClockinFencesMap: React.FC<Props> = ({ audited, fenceHealth, siteFences, s
                 }));
         }
         if (showSites) {
-            const ccsInScope = selectedKey ? new Set(scopePunches.map(p => p.costCenter)) : null;
-            siteFences
-                .filter(f => !ccsInScope || ccsInScope.has(f.costCenter))
-                .forEach(f => f.sites.forEach(s => list.push({
-                    lat: s.lat,
-                    lon: s.lon,
-                    radius: s.radius,
-                    color: MAP_COLORS.siteFence,
-                    showCenter: true,
-                    pulse: 'normal',
-                    label: `Cerca da obra · ${f.costCenter} · ${s.name} · raio ${formatMeters(s.radius)}`
-                })));
+            locationFences
+                .filter(f => !selectedKey || normalizeLocationCode(f.code) === normalizeLocationCode(selectedKey))
+                .forEach(f => {
+                    const site = fenceSite(f);
+                    if (!site) return;
+                    list.push({
+                        lat: site.lat,
+                        lon: site.lon,
+                        radius: site.radius,
+                        color: MAP_COLORS.siteFence,
+                        showCenter: true,
+                        pulse: 'normal',
+                        label: `Cerca do portal · ${f.code} · ${f.name} · raio ${formatMeters(f.radius)}`
+                    });
+                });
         }
         return list;
-    }, [fenceHealth, siteFences, showCarol, showSites, selectedKey, scopePunches]);
+    }, [fenceHealth, locationFences, showCarol, showSites, selectedKey]);
 
     // Ao escolher um local, enquadra nas batidas dele + centro da cerca; sem seleção, no Brasil todo.
     // O mapa só reenquadra quando a chave muda.
@@ -134,7 +138,7 @@ const ClockinFencesMap: React.FC<Props> = ({ audited, fenceHealth, siteFences, s
             <div className="flex flex-wrap items-center gap-4 text-[11px] text-gray-600">
                 <Toggle checked={showPunches} onChange={setShowPunches} label="Batidas" />
                 <Toggle checked={showCarol} onChange={setShowCarol} label="Cercas da Carol" />
-                <Toggle checked={showSites} onChange={setShowSites} label="Cercas das obras" />
+                <Toggle checked={showSites} onChange={setShowSites} label="Cercas do portal" />
                 <Toggle checked={showRailways} onChange={setShowRailways} label="Ferrovias" />
                 <span className="text-gray-300">|</span>
                 <span>Cor das batidas:</span>
@@ -152,7 +156,7 @@ const ClockinFencesMap: React.FC<Props> = ({ audited, fenceHealth, siteFences, s
                 <span className="inline-flex items-center gap-1.5"><Swatch color={STATUS_COLOR.NOT_EVALUATED} /> Não avaliada{colorMode === 'audit' ? ' (inclui cerca da Carol com problema)' : ''}</span>
                 <span className="inline-flex items-center gap-1.5"><Swatch ring color={MAP_COLORS.carolFence} /> Cerca Carol OK</span>
                 <span className="inline-flex items-center gap-1.5"><Swatch ring color={PROBLEM_COLOR} /> Cerca Carol com problema</span>
-                <span className="inline-flex items-center gap-1.5"><Swatch ring color={MAP_COLORS.siteFence} /> Cerca da obra</span>
+                <span className="inline-flex items-center gap-1.5"><Swatch ring color={MAP_COLORS.siteFence} /> Cerca do portal</span>
                 {showRailways && (
                     <span className="inline-flex items-center gap-1.5">
                         <span className="w-4 border-t-2" style={{ borderColor: '#2563eb' }} /> Ferrovias (siglas = códigos de estação/pátio)

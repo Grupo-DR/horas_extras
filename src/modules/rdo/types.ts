@@ -17,7 +17,8 @@ export interface DailyPlan {
 // ─── Contract Data Types ───────────────────────────────────────────────────────
 
 /** Tipos de aditivo contratual */
-export type AddendumType = 'TIME' | 'VALUE' | 'TIME_AND_VALUE';
+/** SUPPRESSION: supressão de valor (gravada com addedValue negativo). */
+export type AddendumType = 'TIME' | 'VALUE' | 'TIME_AND_VALUE' | 'SUPPRESSION';
 
 /** Representa um aditivo contratual (prazo, valor ou ambos) */
 export interface ContractAddendum {
@@ -25,8 +26,12 @@ export interface ContractAddendum {
   type: AddendumType;
   description: string;
   addedDays?: number;    // Dias adicionados (aditivos de tempo)
-  addedValue?: number;   // Valor adicional em R$ (aditivos de valor)
-  approvedAt: string;    // "YYYY-MM-DD"
+  addedValue?: number;   // Valor adicional em R$ (aditivos de valor; negativo na supressão)
+  approvedAt: string;    // "YYYY-MM-DD" — data de assinatura
+  /** Número do termo aditivo (ex.: "TA 01"). */
+  number?: string;
+  /** Nova data de término definida pelo aditivo de prazo ("YYYY-MM-DD"). */
+  newEndDate?: string;
   createdAt: string;
 }
 
@@ -40,12 +45,16 @@ export interface MonthlyBudgetEntry {
   budget: number;
   forecast: number;
   measured: number;
+  /** Observação da medição (aba Saldo de contratos). */
+  notes?: string;
   teamAllocations?: { teamId: string; budgetPct: number; forecastPct: number; budgetValue?: number; forecastValue?: number }[];
 }
 
 /** Dados financeiros e contratuais de uma obra */
 export interface ContractData {
   projectId: string;
+  /** Número do contrato com o cliente (ex.: "CW58778"). */
+  contractNumber?: string;
   contractValue: number;         // Valor original do contrato
   contractStartDate: string;     // "YYYY-MM-DD"
   contractEndDate: string;       // "YYYY-MM-DD" — término original

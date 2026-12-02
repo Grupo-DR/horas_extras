@@ -79,7 +79,7 @@ const PunchMap: React.FC<{ punch: AuditedPunch; sites: ClockinSite[] }> = ({ pun
                 {points.length > 0 && <LegendItem dot color={punchColor(p)} label="Onde bateu" />}
                 {p.accuracyM ? <LegendItem dashed color={MAP_COLORS.accuracy} label={`Precisão GPS (${formatMeters(p.accuracyM)})`} /> : null}
                 {p.fenceCheck && <LegendItem color={MAP_COLORS.carolFence} label={`Cerca da Carol (${formatMeters(carolRadius)})`} />}
-                {sites.length > 0 && <LegendItem color={MAP_COLORS.siteFence} label="Cerca da obra" />}
+                {sites.length > 0 && <LegendItem color={MAP_COLORS.siteFence} label="Cerca do local (portal)" />}
                 {p.fenceCheck && (carolRadius <= 0 || carolRadius > 200_000) && (
                     <span className="text-orange-700">Raio da Carol {carolRadius <= 0 ? 'é 0 m' : 'é ilimitado'}: só o centro aparece.</span>
                 )}

@@ -10,11 +10,15 @@ import type { DimensionItem } from '../src/analytics/types/analyticsTypes';
 
 export type Clima = 'ENSOLARADO' | 'NUBLADO' | 'CHUVOSO' | '';
 
-export interface DiaCalendario {
+/** Dia da grade de semanas (segunda a domingo); `ativo` = dentro do intervalo pedido. */
+export interface DiaGrade {
   /** "AAAA-MM-DD" */
   iso: string;
   dia: number;
-  doMes: boolean;
+  ativo: boolean;
+}
+
+export interface DiaCalendario extends DiaGrade {
   rdos: RDOData[];
   producao: number;
   mod: number;
@@ -78,6 +82,28 @@ export const mesMaisRecente = (rdos: RDOData[], hoje: Date = new Date()): { ano:
   return ultimo ? { ano: Number(ultimo.slice(0, 4)), mes: Number(ultimo.slice(5, 7)) } : { ano: hoje.getFullYear(), mes: hoje.getMonth() + 1 };
 };
 
+const proximoDia = (isoDia: string) => {
+  const d = new Date(`${isoDia}T00:00:00`);
+  d.setDate(d.getDate() + 1);
+  return iso(d);
+};
+
+/**
+ * Semanas completas (segunda a domingo) que cobrem o intervalo [inicio, fim], em "AAAA-MM-DD".
+ * Os dias fora do intervalo vêm com `ativo = false`, para completar a primeira e a última semana.
+ */
+export const semanasDoIntervalo = (inicio: string, fim: string): DiaGrade[][] => {
+  if (!inicio || !fim || fim < inicio) return [];
+  const primeiro = new Date(`${inicio}T00:00:00`);
+  primeiro.setDate(primeiro.getDate() - ((primeiro.getDay() + 6) % 7)); // volta até a segunda-feira
+  const semanas: DiaGrade[][] = [];
+  for (let dia = iso(primeiro); dia <= fim || semanas[semanas.length - 1].length < 7; dia = proximoDia(dia)) {
+    if (!semanas.length || semanas[semanas.length - 1].length === 7) semanas.push([]);
+    semanas[semanas.length - 1].push({ iso: dia, dia: Number(dia.slice(8, 10)), ativo: dia >= inicio && dia <= fim });
+  }
+  return semanas;
+};
+
 export const montarMes = (
   ano: number,
   mes: number,
@@ -92,20 +118,14 @@ export const montarMes = (
     porDia.set(d, [...(porDia.get(d) ?? []), r]);
   }
 
-  const primeiro = new Date(ano, mes - 1, 1);
-  const inicio = new Date(primeiro);
-  inicio.setDate(1 - ((primeiro.getDay() + 6) % 7)); // volta até a segunda-feira
-  const ultimo = new Date(ano, mes, 0);
-
-  const semanas: DiaCalendario[][] = [];
+  const competencia = `${ano}-${String(mes).padStart(2, '0')}`;
+  const ultimoDia = new Date(ano, mes, 0).getDate();
   const totais = { rdos: 0, dias: 0, producao: 0, diasComOcorrencia: 0 };
-  for (const cursor = new Date(inicio); cursor <= ultimo || semanas[semanas.length - 1]?.length !== 7;) {
-    if (!semanas.length || semanas[semanas.length - 1].length === 7) semanas.push([]);
-    const chave = iso(cursor);
-    const doMes = cursor.getMonth() === mes - 1;
-    const doDia = doMes ? porDia.get(chave) ?? [] : [];
+
+  const semanas = semanasDoIntervalo(`${competencia}-01`, `${competencia}-${String(ultimoDia).padStart(2, '0')}`).map(semana => semana.map(grade => {
+    const doDia = grade.ativo ? porDia.get(grade.iso) ?? [] : [];
     const dia: DiaCalendario = {
-      iso: chave, dia: cursor.getDate(), doMes, rdos: doDia,
+      ...grade, rdos: doDia,
       producao: 0, mod: 0, moi: 0, equip: 0, ocorrencias: 0, clima: climaDoDia(doDia),
     };
     for (const r of doDia) {
@@ -120,8 +140,7 @@ export const montarMes = (
       totais.producao += dia.producao;
       if (dia.ocorrencias) totais.diasComOcorrencia++;
     }
-    semanas[semanas.length - 1].push(dia);
-    cursor.setDate(cursor.getDate() + 1);
-  }
+    return dia;
+  }));
   return { ano, mes, semanas, totais };
 };

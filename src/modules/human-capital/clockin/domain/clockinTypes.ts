@@ -95,8 +95,9 @@ export interface ClockinParseResult {
     periodEnd?: string;
 }
 
-// ─── Cercas por obra (cadastradas no portal) ────────────────────────────────
+// ─── Cercas por local (cadastradas no portal) ───────────────────────────────
 
+/** Círculo geográfico usado para conferir a batida (centro + raio em metros). */
 export interface ClockinSite {
     name: string;
     lat: number;
@@ -105,11 +106,21 @@ export interface ClockinSite {
     radius: number;
 }
 
-/** Cercas de um centro de custo. A batida está dentro se estiver em qualquer uma. */
-export interface ClockinCostCenterFences {
-    costCenter: string;
-    regional: string;
-    sites: ClockinSite[];
+/**
+ * Cerca de um local de cadastro — mesmo cadastro de "Localizações" da Carol.
+ * A batida é conferida com a cerca do local de cadastro do colaborador (código do local).
+ */
+export interface ClockinLocationFence {
+    /** Código do local na Carol (ex.: "0029", "01"). Chave do documento. */
+    code: string;
+    /** Descrição do local (ex.: "Gerdau - MG"). */
+    name: string;
+    /** null = local sem coordenadas cadastradas (cerca incompleta). */
+    lat: number | null;
+    lon: number | null;
+    /** metros */
+    radius: number;
+    timezone?: string;
     updatedAt?: string;
     updatedBy?: string;
 }
@@ -146,7 +157,7 @@ export type ClockinFenceSource = 'SITE' | 'CAROL' | 'CAROL_MISCONFIGURED' | 'NON
 
 export interface AuditedPunch extends ClockinPunch {
     alerts: ClockinAlert[];
-    /** Status final da cerca (obra cadastrada > Carol). */
+    /** Status final da cerca (cerca do local cadastrada no portal > Carol). */
     effectiveFence: ClockinFenceStatus;
     fenceSource: ClockinFenceSource;
     /** Distância (m) até a cerca considerada, quando conhecida. */

@@ -5,22 +5,23 @@ import { CostItemCategory, EquipmentValueBasis, Project, ProjectCostItem } from 
 import { formatMoney, generateUUID } from '../utils';
 import { periodMonths, periodStatus, periodTotal, summarizePeriodCosts } from '../utils/projectEquipment';
 import { useCanWriteRdo } from '../hooks/useCanWriteRdo';
+import { COST_CATEGORY_LABELS } from '../src/constants/projectTabs';
 import { Badge, Button, EmptyState, PageHeader, RowMenu, SearchInput, TableCard, Td, Th } from './ui';
 
 /** Abas de custos da obra: mesma lógica, cada uma com seu grupo de itens. */
 export const COST_CATEGORIES: Record<CostItemCategory, { label: string; icon: React.ElementType; description: string }> = {
   ADM_LOCAL: {
-    label: 'Adm Local',
+    label: COST_CATEGORY_LABELS.ADM_LOCAL,
     icon: Building,
     description: 'Tudo o que mantém o escritório da obra funcionando: aluguel de container escritório, rádios digitais, internet, telefonia, impressora...',
   },
   CANTEIRO: {
-    label: 'Canteiro de Obras',
+    label: COST_CATEGORY_LABELS.CANTEIRO,
     icon: HardHat,
     description: 'Estrutura do canteiro: ar-condicionado, geladeira, computadores, banheiros químicos, containers de vivência...',
   },
   FRENTE_AVANCADA: {
-    label: 'Frente Avançada',
+    label: COST_CATEGORY_LABELS.FRENTE_AVANCADA,
     icon: Signpost,
     description: 'Estrutura de apoio nas frentes de trabalho afastadas do canteiro: tendas, banheiros químicos, iluminação, água...',
   },

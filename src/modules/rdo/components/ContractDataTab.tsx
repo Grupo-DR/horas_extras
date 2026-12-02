@@ -422,6 +422,8 @@ export const ContractDataTab: React.FC<ContractDataTabProps> = ({
   const handleSave = async () => {
     if (!projectId) return;
     const data: ContractData = {
+      // Preserva campos gravados por outras telas (ex.: número do contrato, na aba Saldo de contratos).
+      ...(contractData ?? {}),
       projectId,
       contractValue: parseBRL(contractValue),
       contractStartDate: startDate,
@@ -449,6 +451,7 @@ export const ContractDataTab: React.FC<ContractDataTabProps> = ({
       TIME: 'Prazo',
       VALUE: 'Valor',
       TIME_AND_VALUE: 'Prazo + Valor',
+      SUPPRESSION: 'Supressão',
     };
     return map[type];
   };
@@ -495,7 +498,7 @@ export const ContractDataTab: React.FC<ContractDataTabProps> = ({
           }`}
         >
           <Save className="w-4 h-4" />
-          {saving ? 'Salvando...' : 'Salvar Dados do Contrato'}
+          {saving ? 'Salvando...' : 'Salvar dados financeiros'}
         </button>
       </div>
 

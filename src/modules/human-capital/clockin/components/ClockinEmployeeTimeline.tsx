@@ -2,13 +2,14 @@ import React, { useMemo, useState } from 'react';
 import { UserSearch } from 'lucide-react';
 import { getClockinCCName } from '../domain/carolCostCenters';
 import { ALERT_META, groupShifts, summarizeAudit } from '../domain/clockinAudit';
-import { AuditedPunch, ClockinCostCenterFences } from '../domain/clockinTypes';
+import { AuditedPunch, ClockinLocationFence } from '../domain/clockinTypes';
+import { buildFenceIndex, sitesForPunch } from '../domain/locationFences';
 import ClockinPunchDetail from './ClockinPunchDetail';
 import { formatCpf, formatInt, formatPercent, formatPunchDate, rmChapaLabel, SEVERITY_BADGE } from './clockinFormat';
 
 interface Props {
     audited: AuditedPunch[];
-    siteFences: ClockinCostCenterFences[];
+    locationFences: ClockinLocationFence[];
     cpf: string;
     onCpfChange: (cpf: string) => void;
 }
@@ -23,8 +24,8 @@ const weekday = (date: string) => {
 const dotClass = (p: AuditedPunch) =>
     p.worstSeverity === 'high' ? 'bg-rose-500' : p.worstSeverity === 'medium' ? 'bg-amber-400' : p.worstSeverity === 'low' ? 'bg-slate-400' : 'bg-emerald-500';
 
-const ClockinEmployeeTimeline: React.FC<Props> = ({ audited, siteFences, cpf, onCpfChange }) => {
-    const sitesByCc = useMemo(() => new Map(siteFences.map(f => [f.costCenter, f.sites])), [siteFences]);
+const ClockinEmployeeTimeline: React.FC<Props> = ({ audited, locationFences, cpf, onCpfChange }) => {
+    const fenceIndex = useMemo(() => buildFenceIndex(locationFences), [locationFences]);
     const [search, setSearch] = useState('');
     const [openPunch, setOpenPunch] = useState<string | null>(null);
 
@@ -147,7 +148,7 @@ const ClockinEmployeeTimeline: React.FC<Props> = ({ audited, siteFences, cpf, on
                                             ))}
                                         </div>
                                     </div>
-                                    {shift.punches.filter(p => p.id === openPunch).map(p => <ClockinPunchDetail key={p.id} punch={p} sites={sitesByCc.get(p.costCenter)} />)}
+                                    {shift.punches.filter(p => p.id === openPunch).map(p => <ClockinPunchDetail key={p.id} punch={p} sites={sitesForPunch(p, fenceIndex)} />)}
                                 </div>
                             ))}
                         </div>

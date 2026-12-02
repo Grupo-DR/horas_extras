@@ -107,23 +107,29 @@ describe('clockinAudit', () => {
         expect(health.find(h => h.key === '07')!.problems).toEqual(['NO_FENCE_DATA']);
     });
 
-    it('prioriza a cerca da obra cadastrada no portal', () => {
+    it('prioriza a cerca do local cadastrada no portal', () => {
         const [entry, exit] = pair();
         const far = { ...exit, lat: -23.9111, lon: -46.6904, fenceStatus: 'INSIDE' as const };
-        const siteFences = [{ costCenter: '301806', regional: 'Regional 02', sites: [{ name: 'Obra', lat: -23.5737, lon: -47.0558, radius: 200 }] }];
-        const audited = auditPunches([entry, far], { siteFences });
+        const locationFences = [{ code: '01', name: 'São Roque', lat: -23.5737, lon: -47.0558, radius: 200 }];
+        const audited = auditPunches([entry, far], { locationFences });
         expect(audited[0].effectiveFence).toBe('INSIDE');
         expect(audited[1].effectiveFence).toBe('OUTSIDE');
         expect(audited[1].fenceSource).toBe('SITE');
         expect(codes(audited[1])).toContain('OUTSIDE_FENCE');
     });
 
-    it('dá folga da precisão do GPS (até 100 m) na cerca da obra', () => {
-        const siteFences = [{ costCenter: '301806', regional: 'Regional 02', sites: [{ name: 'Obra', lat: 0, lon: 0, radius: 100 }] }];
+    it('dá folga da precisão do GPS (até 100 m) na cerca do local', () => {
+        const locationFences = [{ code: '01', name: 'São Roque', lat: 0, lon: 0, radius: 100 }];
         // ~150 m ao norte do centro
         const punch = makePunch({ lat: 0.00135, lon: 0, accuracyM: 60 });
-        expect(auditPunches([punch], { siteFences })[0].effectiveFence).toBe('INSIDE');
-        expect(auditPunches([{ ...punch, accuracyM: 5 }], { siteFences })[0].effectiveFence).toBe('OUTSIDE');
+        expect(auditPunches([punch], { locationFences })[0].effectiveFence).toBe('INSIDE');
+        expect(auditPunches([{ ...punch, accuracyM: 5 }], { locationFences })[0].effectiveFence).toBe('OUTSIDE');
+    });
+
+    it('cerca do local sem coordenadas não substitui a da Carol', () => {
+        const locationFences = [{ code: '01', name: 'São Roque', lat: null, lon: null, radius: 10 }];
+        const punch = makePunch({ lat: 5, lon: 5, fenceStatus: 'INSIDE', fenceCheck: { centerLat: 5, centerLon: 5, radius: 100, distance: 0 } });
+        expect(auditPunches([punch], { locationFences })[0]).toMatchObject({ effectiveFence: 'INSIDE', fenceSource: 'CAROL' });
     });
 
     it('sugere cercas pelos pontos de concentração das batidas', () => {

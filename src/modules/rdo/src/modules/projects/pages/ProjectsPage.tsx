@@ -6,18 +6,14 @@ import { useTeamStore, useTeamActions, useSelectedTeam } from '../../../stores/t
 import { useRdoStore, useRdoActions, useCurrentRdo, useUploadProgress, UploadResult } from '../../../stores/rdoStore';
 import { useUiActions, useUiState } from '../../../stores/uiStore';
 import { rdoModelLabel } from '../../../../services/rdoModels';
+import { RDOData, Team } from '../../../../types';
 import { Badge, Button, PageHeader } from '../../../../components/ui';
 
 import { Breadcrumbs } from '../../../../components/Breadcrumbs';
 import { RDODetail } from '../../../../components/RDODetail';
 import { ProjectList } from '../../../../components/ProjectList';
-import { ProjectServices } from '../../../../components/ProjectServices';
-import { TeamList } from '../../../../components/TeamList';
-import { ProjectCalendar } from '../../../../components/ProjectCalendar';
-import { AccommodationsTab } from '../../../../components/AccommodationsTab';
-import { EquipmentTab } from '../../../../components/EquipmentTab';
-import { CostItemsTab } from '../../../../components/CostItemsTab';
 import { RDOList } from '../../../../components/RDOList';
+import { ProjectWorkspace } from '../components/ProjectWorkspace';
 
 export const ProjectsPage: React.FC = () => {
   const projects = useProjectStore((state) => state.projects);
@@ -32,7 +28,6 @@ export const ProjectsPage: React.FC = () => {
   const {
     activeMenu,
     currentView,
-    projectTab,
     loading,
     error
   } = useUiState();
@@ -46,7 +41,7 @@ export const ProjectsPage: React.FC = () => {
     setError
   } = useUiActions();
 
-  const { setSelectedProject, deleteProject, handleServicesUpload, saveAccommodations, saveEquipmentAssets, saveCostItems } = useProjectActions();
+  const { setSelectedProject, deleteProject } = useProjectActions();
   const { setSelectedTeam, deleteTeam } = useTeamActions();
   const { setCurrentRDO, deleteRdo, saveRdo, handleFileUpload, exportToCSV } = useRdoActions();
 
@@ -58,22 +53,16 @@ export const ProjectsPage: React.FC = () => {
     setCurrentRDO(null);
   };
 
-  const handleSelectTeam = (team: any) => {
+  const handleSelectTeam = (team: Team) => {
     setSelectedTeam(team);
     setCurrentView('RDO_LIST');
     setCurrentRDO(null);
   };
 
-  const handleServicesUploadWrapper = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    try {
-      await handleServicesUpload(file);
-      toast.success('Tabela de preços importada.');
-    } catch (e) {
-      console.error(e);
-      toast.error(e instanceof Error ? `Erro ao importar a tabela: ${e.message}` : 'Erro ao importar a tabela. Verifique o formato.');
-    }
+  const handleOpenRdo = (rdo: RDOData, team: Team) => {
+    setSelectedTeam(team);
+    setCurrentView('RDO_LIST');
+    setCurrentRDO(rdo);
   };
 
   const handleFileUploadWrapper = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -132,16 +121,6 @@ export const ProjectsPage: React.FC = () => {
     }
   };
 
-  const handleDeleteTeamWrapper = async (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!confirm("Tem certeza? Isso apagará todos os RDOs desta turma.")) return;
-    try {
-      await deleteTeam(id);
-    } catch (err) {
-      alert("Erro ao excluir equipe.");
-    }
-  };
-
   return (
     <>
       <Breadcrumbs 
@@ -179,60 +158,8 @@ export const ProjectsPage: React.FC = () => {
             />
           )}
 
-          {currentView === 'TEAMS_LIST' && (
-            <>
-              <ProjectServices 
-                selectedProject={selectedProject}
-                projectTab={projectTab}
-                teamCount={teams.filter(t => t.projectId === selectedProject?.id).length}
-                onSetTab={setProjectTab}
-                onServicesUpload={handleServicesUploadWrapper}
-                onEditProject={(p) => openEditModal(p, 'PROJECT')}
-              />
-              {projectTab === 'LODGING' && selectedProject && (
-                <AccommodationsTab project={selectedProject} onSave={saveAccommodations} />
-              )}
-              {projectTab === 'EQUIPMENT' && selectedProject && (
-                <EquipmentTab project={selectedProject} teams={teams} rdos={rdos} onSave={saveEquipmentAssets} />
-              )}
-              {(projectTab === 'ADM_LOCAL' || projectTab === 'CANTEIRO' || projectTab === 'FRENTE_AVANCADA') && selectedProject && (
-                <CostItemsTab key={projectTab} project={selectedProject} category={projectTab} onSave={saveCostItems} />
-              )}
-              {projectTab === 'TEAMS' && (
-                teams.some(t => t.projectId === selectedProject?.id) ? (
-                  <div className="grid items-start gap-5 xl:grid-cols-[minmax(420px,1fr)_minmax(0,1.35fr)]">
-                    <div className="min-w-0">
-                      <TeamList
-                        compact
-                        teams={teams}
-                        rdos={rdos}
-                        selectedProject={selectedProject}
-                        onSelectTeam={handleSelectTeam}
-                        onEditTeam={(t) => openEditModal(t, 'TEAM')}
-                        onDeleteTeam={handleDeleteTeamWrapper}
-                        onCreateTeam={openCreateModal}
-                      />
-                    </div>
-                    <ProjectCalendar
-                      project={selectedProject}
-                      teams={teams}
-                      rdos={rdos}
-                      onOpenRdo={(rdo, team) => { setSelectedTeam(team); setCurrentView('RDO_LIST'); setCurrentRDO(rdo); }}
-                    />
-                  </div>
-                ) : (
-                  <TeamList
-                    teams={teams}
-                    rdos={rdos}
-                    selectedProject={selectedProject}
-                    onSelectTeam={handleSelectTeam}
-                    onEditTeam={(t) => openEditModal(t, 'TEAM')}
-                    onDeleteTeam={handleDeleteTeamWrapper}
-                    onCreateTeam={openCreateModal}
-                  />
-                )
-              )}
-            </>
+          {currentView === 'TEAMS_LIST' && selectedProject && (
+            <ProjectWorkspace project={selectedProject} onSelectTeam={handleSelectTeam} onOpenRdo={handleOpenRdo} />
           )}
 
           {currentView === 'RDO_LIST' && (
