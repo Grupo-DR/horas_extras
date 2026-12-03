@@ -4,6 +4,20 @@ Todas as mudanças relevantes do DR Nexus, da mais nova para a mais antiga.
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões em [SemVer](https://semver.org/lang/pt-BR/). Regra completa: README, seção "Versionamento".
 
+## [1.13.0] - 2026-12-02
+
+### Adicionado
+- **Obras: Budget e Forecast do Financeiro** — a receita bruta das versões vigentes do Budget e do Forecast
+  (lakehouse financeiro) preenche os períodos da aba Financeiro da obra: o mês vai para o período que termina
+  nele (dois períodos no mesmo mês dividem o valor). Valores do Financeiro aparecem marcados "Fin" e não são
+  editáveis; mês sem valor no Financeiro continua digitado. Cabeçalho mostra as versões usadas.
+- **Minhas Obras: colunas Budget e Forecast do ano** (receita bruta do Financeiro), ordenáveis.
+- **Inteligência Contratual: barra com todas as obras** no topo — um clique troca a obra analisada.
+- **Seguros: encolher detalhes** por contrato e botão "Encolher/Abrir todos" (lembra a escolha).
+
+### Infra
+- Cloud Function `obrasReceitaPlano` (consulta somente leitura ao BigQuery, acesso pelo perfil do RDO Online).
+
 ## [1.12.0] - 2026-12-02
 
 ### Adicionado

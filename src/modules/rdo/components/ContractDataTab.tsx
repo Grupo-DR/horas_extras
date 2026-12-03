@@ -7,6 +7,8 @@ import {
 } from 'lucide-react';
 import { Project, ContractData, ContractAddendum, MonthlyBudgetEntry, AddendumType } from '../types';
 import { emptyContractData } from '../services/contractDataService';
+import { useRevenuePlanStore } from '../src/stores/revenuePlanStore';
+import { applyRevenuePlan, projectCc, versionLabel } from '../utils/revenuePlan';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -208,6 +210,18 @@ const AddendumModal: React.FC<AddendumModalProps> = ({ onConfirm, onClose }) => 
   );
 };
 
+// ─── Valor vindo do Financeiro (não editável aqui) ──────────────────────────────
+
+const PlanValue: React.FC<{ value: number }> = ({ value }) => (
+  <div
+    className="flex items-center justify-end gap-1.5 px-2 py-1.5 text-sm text-slate-700"
+    title="Receita bruta do Budget/Forecast vigente (Financeiro). Para mudar, carregue uma nova versão em Cargas Financeiras."
+  >
+    <span className="rounded bg-indigo-50 px-1 text-[9px] font-semibold uppercase text-indigo-600">Fin</span>
+    <span className="tabular-nums">{fmtBRL(value)}</span>
+  </div>
+);
+
 // ─── Main Component ────────────────────────────────────────────────────────────
 
 interface ContractDataTabProps {
@@ -293,10 +307,21 @@ export const ContractDataTab: React.FC<ContractDataTabProps> = ({
   const adjustedDuration = originalDuration + totalAddedDays;
   const totalContractValue = parseBRL(contractValue) + totalAddedValue;
 
+  // ── Budget/Forecast do Financeiro (BigQuery): substitui o digitado onde houver valor ──
+  const revenueIndex = useRevenuePlanStore(s => s.index);
+  const revenueVersions = useRevenuePlanStore(s => s.versions);
+  const revenueStatus = useRevenuePlanStore(s => s.status);
+  const cc = project ? projectCc(project) : '';
+  const shownEntries = useMemo(
+    () => (cc ? applyRevenuePlan({ ...emptyContractData(projectId), monthlyEntries }, cc, revenueIndex).monthlyEntries : monthlyEntries),
+    [cc, projectId, monthlyEntries, revenueIndex]
+  );
+  const fromPlan = shownEntries.some(e => e.planSource?.budget || e.planSource?.forecast);
+
   // ── Monthly totals ─────────────────────────────────────────────────────────
-  const totalBudget = monthlyEntries.reduce((s, e) => s + e.budget, 0);
-  const totalForecast = monthlyEntries.reduce((s, e) => s + e.forecast, 0);
-  const totalMeasured = monthlyEntries.reduce((s, e) => s + (e.measured ?? 0), 0);
+  const totalBudget = shownEntries.reduce((s, e) => s + e.budget, 0);
+  const totalForecast = shownEntries.reduce((s, e) => s + e.forecast, 0);
+  const totalMeasured = shownEntries.reduce((s, e) => s + (e.measured ?? 0), 0);
 
   // ── Handlers ──────────────────────────────────────────────────────────────
   const handleCellChange = useCallback(
@@ -428,7 +453,7 @@ export const ContractDataTab: React.FC<ContractDataTabProps> = ({
       contractValue: parseBRL(contractValue),
       contractStartDate: startDate,
       contractEndDate: endDate,
-      monthlyEntries,
+      monthlyEntries: shownEntries,
       addenda,
       updatedAt: new Date().toISOString(),
     };
@@ -594,6 +619,17 @@ export const ContractDataTab: React.FC<ContractDataTabProps> = ({
             <TrendingUp className="w-5 h-5 text-blue-600" />
             Budget & Forecast por Período
           </h3>
+          {fromPlan && (
+            <span
+              className="ml-3 hidden rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700 ring-1 ring-inset ring-indigo-200 md:inline"
+              title={revenueVersions.map(versionLabel).join(' · ')}
+            >
+              Receita do Financeiro: {revenueVersions.map(versionLabel).join(' · ') || 'versões vigentes'}
+            </span>
+          )}
+          {revenueStatus === 'error' && (
+            <span className="ml-3 text-xs text-amber-700">Financeiro indisponível: valores digitados.</span>
+          )}
           <div className="flex items-center gap-2">
             <button
               onClick={handleAddNextPeriod}
@@ -646,7 +682,7 @@ export const ContractDataTab: React.FC<ContractDataTabProps> = ({
                   let cumBudget = 0;
                   let cumForecast = 0;
                   let cumMeasured = 0;
-                  return monthlyEntries.map((entry, idx) => {
+                  return shownEntries.map((entry, idx) => {
                     cumBudget += entry.budget;
                     cumForecast += entry.forecast;
                     cumMeasured += entry.measured ?? 0;
@@ -678,7 +714,7 @@ export const ContractDataTab: React.FC<ContractDataTabProps> = ({
                           </div>
                         </td>
                         <td className="py-1.5 px-5">
-                          <input
+                          {entry.planSource?.budget ? <PlanValue value={entry.budget} /> : <input
                             type="text"
                             inputMode="numeric"
                             key={`budget_${entry.id}`}
@@ -686,10 +722,10 @@ export const ContractDataTab: React.FC<ContractDataTabProps> = ({
                             placeholder="—"
                             onBlur={e => handleCellChange(entry.id, 'budget', e.target.value)}
                             className="w-full bg-transparent text-sm text-slate-700 placeholder:text-slate-400 focus:bg-blue-600/10 focus:ring-1 focus:ring-blue-500/40 rounded-lg px-2 py-1.5 outline-none text-right transition-all hover:bg-slate-50"
-                          />
+                          />}
                         </td>
                         <td className="py-1.5 px-5">
-                          <input
+                          {entry.planSource?.forecast ? <PlanValue value={entry.forecast} /> : <input
                             type="text"
                             inputMode="numeric"
                             key={`forecast_${entry.id}`}
@@ -697,7 +733,7 @@ export const ContractDataTab: React.FC<ContractDataTabProps> = ({
                             placeholder="—"
                             onBlur={e => handleCellChange(entry.id, 'forecast', e.target.value)}
                             className="w-full bg-transparent text-sm text-slate-700 placeholder:text-slate-400 focus:bg-emerald-600/10 focus:ring-1 focus:ring-emerald-500/40 rounded-lg px-2 py-1.5 outline-none text-right transition-all hover:bg-slate-50"
-                          />
+                          />}
                         </td>
                         <td className="py-1.5 px-5">
                           <input

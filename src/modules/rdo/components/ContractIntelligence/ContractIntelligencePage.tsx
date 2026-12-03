@@ -4,13 +4,13 @@
  * todas as lógicas e visões analíticas da obra.
  */
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import {
   Brain, Upload, RefreshCw, AlertTriangle, Loader2,
   Calculator, Activity as ActivityIcon, AlertCircle, TrendingDown,
   Settings, CheckSquare, Download, BarChart3, ChevronRight, FileSpreadsheet, Box,
-  Sparkles, ArrowLeft
+  Sparkles
 } from 'lucide-react';
 
 import { Project, RDOData, Team } from '../../types';
@@ -36,6 +36,7 @@ import { ResourcesMatrixTable } from './ResourcesMatrixTable';
 import { MeasurementTable } from './MeasurementTable';
 import { ProductivityTable } from './ProductivityTable';
 import { OccurrencesTable } from './OccurrencesTable';
+import { ProjectSwitcher } from '../project/ProjectSwitcher';
 import { IdlenessTable } from './IdlenessTable';
 import { ValidationCenter, ValidationItem } from './ValidationCenter';
 import { ExecutiveAnalysisPanel } from './ExecutiveAnalysisPanel';
@@ -183,8 +184,12 @@ export default function ContractIntelligencePage({
   }, [selectedProject?.id]);
 
   // 2. Carregar Dimensões e Rodar Motores (useCallback/useEffect)
+  // Troca rápida de obra: só a última execução pode gravar os fatos na tela.
+  const runIdRef = useRef(0);
+
   const runEngines = useCallback(async () => {
     if (!selectedProject) return;
+    const runId = ++runIdRef.current;
     setLoadingState('loading');
     setErrorMessage('');
 
@@ -194,6 +199,7 @@ export default function ContractIntelligencePage({
       
       // Carrega composições do DB
       const storedComps = await getCompositions(selectedProject.id);
+      if (runId !== runIdRef.current) return; // outra obra foi escolhida no meio da carga
       let activeCompositions = MOCK_COMPOSITIONS;
       if (storedComps) {
         const compositionsByService: Record<string, import('../../src/analytics/types/analyticsTypes').ServiceComposition> = {};
@@ -292,6 +298,7 @@ export default function ContractIntelligencePage({
       setValidationIssues(issues);
       setLoadingState('done');
     } catch (err) {
+      if (runId !== runIdRef.current) return;
       setErrorMessage(String(err));
       setLoadingState('error');
     }
@@ -436,17 +443,14 @@ export default function ContractIntelligencePage({
   return (
     <div style={{ fontFamily: "'Inter', sans-serif" }}>
       {/* HEADER DA OBRA */}
+      <ProjectSwitcher
+        projects={projects}
+        selectedId={selectedProject.id}
+        onSelect={onSelectProject}
+        onBackToList={() => onSelectProject(null)}
+      />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16, marginBottom: 24 }}>
         <div>
-          <button 
-            onClick={() => onSelectProject(null)}
-            style={{ 
-              display: 'flex', alignItems: 'center', gap: 6, color: '#64748b', fontSize: 13, fontWeight: 600, 
-              background: 'transparent', border: 'none', padding: 0, marginBottom: 12, cursor: 'pointer' 
-            }}
-          >
-            <ArrowLeft size={16} /> Voltar para Obras
-          </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#2563eb', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
             <Brain size={14} /> Contract Intelligence / {selectedProject.name}
           </div>

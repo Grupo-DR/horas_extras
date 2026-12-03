@@ -48,6 +48,8 @@ export interface MonthlyBudgetEntry {
   /** Observação da medição (aba Saldo de contratos). */
   notes?: string;
   teamAllocations?: { teamId: string; budgetPct: number; forecastPct: number; budgetValue?: number; forecastValue?: number }[];
+  /** Só na tela (não é gravado): budget/forecast vieram do Financeiro (BigQuery), não do digitado. */
+  planSource?: { budget: boolean; forecast: boolean };
 }
 
 /** Dados financeiros e contratuais de uma obra */

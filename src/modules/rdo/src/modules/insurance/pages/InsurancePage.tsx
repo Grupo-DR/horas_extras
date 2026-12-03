@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, FilePlus2, FileSpreadsheet, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronsDownUp, ChevronsUpDown, FilePlus2, FileSpreadsheet, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../../../../../../contexts/AuthContext';
 import { Badge, Button, EmptyState, PageHeader, RowMenu, SearchInput } from '../../../../components/ui';
@@ -51,6 +51,23 @@ const Kpi: React.FC<{ label: string; value: string; tone?: string; hint?: string
   </div>
 );
 
+/** Contratos com os detalhes encolhidos; lembrado neste navegador (é só conveniência). */
+const COLLAPSED_KEY = 'drnexus.rdo.seguros.recolhidos';
+const readCollapsed = (): Set<string> => {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY) || '[]'));
+  } catch {
+    return new Set();
+  }
+};
+const writeCollapsed = (ids: Set<string>) => {
+  try {
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...ids]));
+  } catch {
+    // Sem armazenamento local: o estado vale só até recarregar a página.
+  }
+};
+
 /** Seguros dos contratos: apólices, endossos, orçado × realizado e alerta de vencimento. */
 export const InsurancePage: React.FC = () => {
   const { user } = useAuth();
@@ -58,7 +75,19 @@ export const InsurancePage: React.FC = () => {
   const { contracts, updatedAt, updatedBy, loaded, loadError, actions } = useInsuranceStore();
   const [query, setQuery] = useState('');
   const [modal, setModal] = useState<Modal | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<string>>(readCollapsed);
   const today = todayIso();
+
+  const changeCollapsed = (next: Set<string>) => {
+    setCollapsed(next);
+    writeCollapsed(next);
+  };
+  const toggleContract = (id: string) => {
+    const next = new Set(collapsed);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    changeCollapsed(next);
+  };
 
   useEffect(() => {
     if (!loaded) actions.load();
@@ -95,14 +124,29 @@ export const InsurancePage: React.FC = () => {
     }
   };
 
+  const allCollapsed = contracts.length > 0 && contracts.every(c => collapsed.has(c.id));
+  const toggleAll = (
+    <Button
+      icon={allCollapsed ? ChevronsUpDown : ChevronsDownUp}
+      onClick={() => changeCollapsed(allCollapsed ? new Set() : new Set(contracts.map(c => c.id)))}
+      disabled={contracts.length === 0}
+    >
+      {allCollapsed ? 'Abrir todos' : 'Encolher todos'}
+    </Button>
+  );
+
   const headerActions = canWrite ? (
     <>
       <SearchInput value={query} onChange={setQuery} placeholder="Buscar contrato, seguradora, apólice" />
+      {toggleAll}
       <Button icon={FileSpreadsheet} onClick={() => setModal({ kind: 'import' })}>Importar planilha</Button>
       <Button variant="primary" icon={Plus} onClick={() => setModal({ kind: 'contract', initial: null })}>Novo contrato</Button>
     </>
   ) : (
-    <SearchInput value={query} onChange={setQuery} placeholder="Buscar contrato, seguradora, apólice" />
+    <>
+      <SearchInput value={query} onChange={setQuery} placeholder="Buscar contrato, seguradora, apólice" />
+      {toggleAll}
+    </>
   );
 
   return (
@@ -167,6 +211,8 @@ export const InsurancePage: React.FC = () => {
               contract={c}
               today={today}
               canWrite={canWrite}
+              collapsed={collapsed.has(c.id)}
+              onToggle={() => toggleContract(c.id)}
               onEdit={() => setModal({ kind: 'contract', initial: c })}
               onDelete={() => remove(contracts.filter(x => x.id !== c.id), `Excluir o contrato ${c.contract} e suas ${c.policies.length} apólice(s)?`, 'Contrato excluído.')}
               onNewPolicy={() => setModal({ kind: 'policy', contract: c, initial: null })}
@@ -245,6 +291,8 @@ interface ContractCardProps {
   contract: InsuranceContract;
   today: string;
   canWrite: boolean;
+  collapsed: boolean;
+  onToggle: () => void;
   onEdit: () => void;
   onDelete: () => void;
   onNewPolicy: () => void;
@@ -263,7 +311,7 @@ const Metric: React.FC<{ label: string; value: number; tone?: string }> = ({ lab
 );
 
 const ContractCard: React.FC<ContractCardProps> = ({
-  contract: c, today, canWrite, onEdit, onDelete, onNewPolicy, onEditPolicy, onDeletePolicy,
+  contract: c, today, canWrite, collapsed, onToggle, onEdit, onDelete, onNewPolicy, onEditPolicy, onDeletePolicy,
   onNewEndorsement, onEditEndorsement, onDeleteEndorsement,
 }) => {
   const totals = contractTotals(c);
@@ -271,14 +319,31 @@ const ContractCard: React.FC<ContractCardProps> = ({
 
   return (
     <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-      <div className="flex flex-col gap-3 border-b border-slate-200 px-4 py-3 lg:flex-row lg:items-center">
-        <div className="min-w-0 flex-1">
+      <div className={`flex flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center ${collapsed ? '' : 'border-b border-slate-200'}`}>
+        <div className="flex min-w-0 flex-1 items-start gap-2">
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? `Mostrar apólices de ${c.contract}` : `Encolher ${c.contract}`}
+            title={collapsed ? 'Mostrar apólices' : 'Encolher'}
+            className="mt-0.5 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b1d4f]/30"
+          >
+            <ChevronDown className={`h-4 w-4 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
+          </button>
+          <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-base font-semibold text-slate-900">{c.contract}</h3>
+            <button type="button" onClick={onToggle} className="text-base font-semibold text-slate-900 hover:text-[#0b1d4f]">{c.contract}</button>
             {c.client && <Badge>{c.client}</Badge>}
             {worst && worst.level !== 'OK' && <StatusBadge status={worst} />}
           </div>
           {c.object && <p className="mt-0.5 truncate text-sm text-slate-500" title={c.object}>{c.object}</p>}
+          {collapsed && (
+            <p className="mt-0.5 text-xs text-slate-400">
+              {c.policies.length} apólice(s){c.policies.length > 0 && ` · ${[...new Set(c.policies.map(p => p.type))].join(', ')}`}
+            </p>
+          )}
+          </div>
         </div>
         <div className="flex items-center gap-6">
           <Metric label="Valor do contrato" value={c.contractValue} />
@@ -298,7 +363,7 @@ const ContractCard: React.FC<ContractCardProps> = ({
         </div>
       </div>
 
-      {c.policies.length === 0 ? (
+      {collapsed ? null : c.policies.length === 0 ? (
         <p className="px-4 py-6 text-center text-sm text-slate-500">
           Nenhuma apólice.{' '}
           {canWrite && <button type="button" onClick={onNewPolicy} className="font-medium text-[#0b1d4f] hover:underline">Cadastrar apólice</button>}

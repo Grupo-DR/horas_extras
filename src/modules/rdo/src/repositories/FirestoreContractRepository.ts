@@ -29,6 +29,8 @@ export class FirestoreContractRepository implements ContractRepository {
     await withFirestoreError('salvar os dados de contrato', () =>
       setDoc(doc(db, COLLECTIONS.CONTRACTS, contract.projectId), {
         ...contract,
+        // A origem do valor (financeiro × digitado) é só da tela.
+        monthlyEntries: contract.monthlyEntries.map(({ planSource: _origem, ...e }) => e),
         updatedAt: new Date().toISOString(),
       })
     );

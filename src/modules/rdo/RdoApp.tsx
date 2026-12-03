@@ -10,6 +10,7 @@ import { useProjectActions } from './src/stores/projectStore';
 import { useTeamActions } from './src/stores/teamStore';
 import { useRdoActions, useRdoStore } from './src/stores/rdoStore';
 import { usePlanningActions } from './src/stores/planningStore';
+import { useRevenuePlanStore } from './src/stores/revenuePlanStore';
 import { DashboardPage } from './src/modules/dashboard/pages/DashboardPage';
 import { ProjectsPage } from './src/modules/projects/pages/ProjectsPage';
 import { ContractIntelligencePage } from './src/modules/contract-intelligence/pages/ContractIntelligencePage';
@@ -49,6 +50,8 @@ function App() {
         await loadRdos();
         await loadPlanningData(loadedProjects);
         setDataReady(true);
+        // Budget/Forecast do Financeiro (BigQuery): chega depois, sem travar a abertura.
+        void useRevenuePlanStore.getState().actions.load(loadedProjects);
       } catch (e) {
         console.error("Error loading initial data", e);
         const detail = e instanceof Error ? e.message : '';
