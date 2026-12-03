@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import './index.css';
-import { Building2, FileText, LayoutDashboard, ClipboardList } from 'lucide-react';
+import { Building2, FileText, LayoutDashboard, ClipboardList, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../contexts/AuthContext';
 import { CorporateSidebar, SidebarItem } from '../../components/navigation/CorporateSidebar';
@@ -14,6 +14,8 @@ import { DashboardPage } from './src/modules/dashboard/pages/DashboardPage';
 import { ProjectsPage } from './src/modules/projects/pages/ProjectsPage';
 import { ContractIntelligencePage } from './src/modules/contract-intelligence/pages/ContractIntelligencePage';
 import { PlanningPage } from './src/modules/planning/pages/PlanningPage';
+import { ParametersPage } from './src/modules/parameters/pages/ParametersPage';
+import { InsurancePage } from './src/modules/insurance/pages/InsurancePage';
 import { ProjectModal } from './src/modules/projects/components/ProjectModal';
 import { LocalDataRecoveryBanner } from './components/LocalDataRecoveryBanner';
 
@@ -22,6 +24,8 @@ const MENU: { id: MainMenu; label: string; icon: SidebarItem['icon'] }[] = [
   { id: 'PROJECTS', label: 'Minhas Obras', icon: Building2 },
   { id: 'CONTRACT_INTELLIGENCE', label: 'Inteligência Contratual', icon: FileText },
   { id: 'PLANNING', label: 'Planejamento', icon: ClipboardList },
+  { id: 'INSURANCE', label: 'Seguros', icon: ShieldCheck },
+  { id: 'PARAMETERS', label: 'Parâmetros', icon: SlidersHorizontal },
 ];
 
 function App() {
@@ -106,6 +110,8 @@ function App() {
           {activeMenu === 'PROJECTS' && <ProjectsPage />}
           {activeMenu === 'CONTRACT_INTELLIGENCE' && <ContractIntelligencePage />}
           {activeMenu === 'PLANNING' && <PlanningPage />}
+          {activeMenu === 'INSURANCE' && <InsurancePage />}
+          {activeMenu === 'PARAMETERS' && <ParametersPage />}
         </div>
       </main>
 

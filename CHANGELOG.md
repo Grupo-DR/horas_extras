@@ -4,6 +4,25 @@ Todas as mudanças relevantes do DR Nexus, da mais nova para a mais antiga.
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões em [SemVer](https://semver.org/lang/pt-BR/). Regra completa: README, seção "Versionamento".
 
+## [1.12.0] - 2026-12-02
+
+### Adicionado
+- **Obras: aba Seguros** — contratos com apólices (tipo, seguradora, nº, corretora e contato, percentual,
+  vigência, prêmio) e endossos (prorrogação e/ou prêmio). Orçado × realizado × saldo por contrato, alerta de
+  vencimento (vencida, até 30 e até 60 dias) e importação da planilha de seguros com prévia.
+- **Obras: aba Parâmetros** — cadastro das classificações de ocorrência, já com a lista da operação (91 itens).
+- **Obras: barra com todas as obras** no topo da tela da obra: um clique troca a obra e mantém a aba aberta.
+
+### Alterado
+- Classificação e responsabilidade das ocorrências são escolha do usuário: lista fechada do cadastro (no RDO e
+  na Inteligência Contratual), sem preenchimento automático pela descrição nem pela leitura do RDO Vale.
+- Inteligência Contratual: a linha da tabela de ocorrências atualiza na hora ao trocar classificação ou
+  responsabilidade (antes voltava ao valor anterior até reprocessar).
+
+### Segurança
+- Regras do Firestore para `construction_parameters` e `construction_insurance` (leitura e gravação pelo
+  perfil do RDO Online).
+
 ## [1.11.0] - 2026-12-02
 
 ### Adicionado

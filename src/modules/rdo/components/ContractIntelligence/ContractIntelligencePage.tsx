@@ -5,6 +5,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { toast } from 'sonner';
 import {
   Brain, Upload, RefreshCw, AlertTriangle, Loader2,
   Calculator, Activity as ActivityIcon, AlertCircle, TrendingDown,
@@ -111,25 +112,37 @@ export default function ContractIntelligencePage({
   
   const rdoActions = useRdoActions();
 
-  const handleCategoryChange = useCallback(async (rdoId: string, occurrenceIndex: number, newCategory: string) => {
+  /** Grava a mudança na ocorrência do RDO e atualiza a linha da tabela, sem reprocessar tudo. */
+  const updateOccurrence = useCallback(async (
+    rdoId: string,
+    occurrenceIndex: number,
+    patch: { category?: string; eligibility?: string }
+  ) => {
     const rdoToUpdate = rdos.find(r => r.id === rdoId);
-    if (!rdoToUpdate) return;
-    const updatedRdo = JSON.parse(JSON.stringify(rdoToUpdate));
-    if (updatedRdo.occurrences && updatedRdo.occurrences[occurrenceIndex]) {
-      updatedRdo.occurrences[occurrenceIndex].category = newCategory;
-      await rdoActions.saveRdo(updatedRdo);
+    const occurrence = rdoToUpdate?.occurrences?.[occurrenceIndex];
+    if (!rdoToUpdate || !occurrence) return;
+    const occurrences = rdoToUpdate.occurrences.map((o, i) => (i === occurrenceIndex ? { ...o, ...patch } : o));
+    try {
+      await rdoActions.saveRdo({ ...rdoToUpdate, occurrences });
+      setOccurrenceFacts(facts => facts.map(f =>
+        f.rdoId === rdoId && f.occurrenceIndex === occurrenceIndex
+          ? { ...f, ...(patch.category !== undefined && { category: patch.category }), ...(patch.eligibility !== undefined && { eligibility: patch.eligibility as OccurrenceFact['eligibility'] }) }
+          : f
+      ));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível salvar a ocorrência.');
     }
   }, [rdos, rdoActions]);
 
-  const handleEligibilityChange = useCallback(async (rdoId: string, occurrenceIndex: number, newEligibility: string) => {
-    const rdoToUpdate = rdos.find(r => r.id === rdoId);
-    if (!rdoToUpdate) return;
-    const updatedRdo = JSON.parse(JSON.stringify(rdoToUpdate));
-    if (updatedRdo.occurrences && updatedRdo.occurrences[occurrenceIndex]) {
-      updatedRdo.occurrences[occurrenceIndex].eligibility = newEligibility;
-      await rdoActions.saveRdo(updatedRdo);
-    }
-  }, [rdos, rdoActions]);
+  const handleCategoryChange = useCallback(
+    (rdoId: string, occurrenceIndex: number, category: string) => updateOccurrence(rdoId, occurrenceIndex, { category }),
+    [updateOccurrence]
+  );
+
+  const handleEligibilityChange = useCallback(
+    (rdoId: string, occurrenceIndex: number, eligibility: string) => updateOccurrence(rdoId, occurrenceIndex, { eligibility }),
+    [updateOccurrence]
+  );
 
   // Filtros Globais
   const [globalDateRange, setGlobalDateRange] = useState<{start: string, end: string}>({ start: '', end: '' });

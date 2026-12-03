@@ -1,4 +1,4 @@
-export type MainMenu = 'DASHBOARD' | 'PROJECTS' | 'CONTRACT_INTELLIGENCE' | 'PLANNING';
+export type MainMenu = 'DASHBOARD' | 'PROJECTS' | 'CONTRACT_INTELLIGENCE' | 'PLANNING' | 'INSURANCE' | 'PARAMETERS';
 
 /**
  * Valor de planejamento inserido pelo engenheiro para uma equipe em uma data específica.
@@ -205,6 +205,71 @@ export interface Occurrence {
   description: string;
   impact?: 'LOW' | 'MEDIUM' | 'HIGH';
   impactTimeMinutes?: number;
+}
+
+/** Item do cadastro de classificações de ocorrência (aba Parâmetros). */
+export interface OccurrenceClassification {
+  id: string;
+  name: string;
+}
+
+/** Documento construction_parameters/occurrence_classifications. */
+export interface OccurrenceClassificationsDoc {
+  items: OccurrenceClassification[];
+  updatedAt: string;
+  updatedBy: string;
+}
+
+// --- Seguros (aba Seguros) ---
+
+/** Endosso da apólice: prorrogação de prazo e/ou prêmio adicional. */
+export interface InsuranceEndorsement {
+  id: string;
+  /** Novo fim de vigência (YYYY-MM-DD); vazio = endosso só de valor. */
+  newEndDate?: string;
+  premium: number;
+  notes?: string;
+}
+
+export interface InsuranceContact {
+  name: string;
+  email: string;
+  phone: string;
+}
+
+/** Apólice de um contrato (Risco Engenharia, RC Obras, Garantia...). */
+export interface InsurancePolicy {
+  id: string;
+  type: string;
+  broker: string;
+  contact: InsuranceContact;
+  /** Fração do valor do contrato (0,1 = 10%); null quando não informado. */
+  percentage: number | null;
+  insurer: string;
+  policyNumber: string;
+  /** Vigência original (YYYY-MM-DD). */
+  startDate: string;
+  endDate: string;
+  premium: number;
+  endorsements: InsuranceEndorsement[];
+}
+
+export interface InsuranceContract {
+  id: string;
+  contract: string;
+  client: string;
+  object: string;
+  contractValue: number;
+  /** Orçado para seguros no contrato. */
+  budget: number;
+  policies: InsurancePolicy[];
+}
+
+/** Documento construction_insurance/portfolio. */
+export interface InsurancePortfolioDoc {
+  contracts: InsuranceContract[];
+  updatedAt: string;
+  updatedBy: string;
 }
 
 // Typo fallback for older components

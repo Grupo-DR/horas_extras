@@ -3,12 +3,14 @@
  * Tabela de análise e classificação de ocorrências do RDO.
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { Search, Download, ChevronUp, ChevronDown } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { OccurrenceFact, OccurrenceEligibility, OccurrenceCategory } from '../../src/analytics/types/analyticsTypes';
+import { OccurrenceFact, OccurrenceEligibility } from '../../src/analytics/types/analyticsTypes';
 import { Team } from '../../types';
+import { useParametersStore } from '../../src/stores/parametersStore';
+import { sortClassifications } from '../../utils/occurrenceClassifications';
 
 interface OccurrencesTableProps {
   facts: OccurrenceFact[];
@@ -30,15 +32,6 @@ const ELIGIBILITY_CONFIG: Record<string, { label: string; color: string; bg: str
   'NAO_ELEGIVEL':       { label: 'Não Elegível',       color: '#64748b', bg: '#f1f5f9' },
 };
 
-const CATEGORY_CONFIG: Record<OccurrenceCategory, string> = {
-  CIRCULACAO_TRENS: 'Circulação Trens',
-  FALTA_MAO_OBRA: 'Falta Mão de Obra',
-  EQUIPAMENTO_FERRAMENTA: 'Equip/Ferramenta',
-  CLIMA: 'Clima',
-  CALENDARIO: 'Calendário',
-  OUTRA: 'Outra',
-};
-
 const NUM = (v: number, dec = 1) => v.toLocaleString('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec });
 
 function KpiCard({ label, value, color }: { label: string; value: string | number; color: string }) {
@@ -58,6 +51,18 @@ export function OccurrencesTable({ facts, projectName, teams = [], onNavigateToR
   const [eligibilityFilter, setEligibilityFilter] = useState<'ALL' | OccurrenceEligibility>('ALL');
   const [sortKey, setSortKey] = useState<keyof OccurrenceFact>('date');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+
+  // Opções de classificação: cadastro da aba Parâmetros.
+  const classifications = useParametersStore(s => s.occurrenceClassifications);
+  const classificationsLoaded = useParametersStore(s => s.loaded);
+  const loadParameters = useParametersStore(s => s.actions.loadParameters);
+  useEffect(() => {
+    if (!classificationsLoaded) loadParameters();
+  }, [classificationsLoaded, loadParameters]);
+  const classificationNames = useMemo(() => sortClassifications(classifications).map(c => c.name), [classifications]);
+  const classificationSet = useMemo(() => new Set(classificationNames), [classificationNames]);
+  /** Só vale o que está cadastrado; texto fora do cadastro aparece como não classificada. */
+  const registered = (category?: string) => (category && classificationSet.has(category) ? category : '');
 
   const filtered = useMemo(() => {
     return facts.filter(f => {
@@ -95,7 +100,7 @@ export function OccurrencesTable({ facts, projectName, teams = [], onNavigateToR
   const chartData = useMemo(() => {
     const dataMap: Record<string, number> = {};
     filtered.forEach(f => {
-      const cat = f.category || 'Sem Classificação';
+      const cat = registered(f.category) || 'Não classificada';
       if (!dataMap[cat]) dataMap[cat] = 0;
       dataMap[cat] += f.impactHours;
     });
@@ -103,7 +108,7 @@ export function OccurrencesTable({ facts, projectName, teams = [], onNavigateToR
       name: key,
       hours: Number(dataMap[key].toFixed(2))
     })).sort((a, b) => b.hours - a.hours);
-  }, [filtered]);
+  }, [filtered, classificationSet]);
 
   const SortIcon = ({ k }: { k: keyof OccurrenceFact }) =>
     sortKey === k ? (sortDir === 'asc' ? <ChevronUp size={12} /> : <ChevronDown size={12} />) : null;
@@ -122,7 +127,7 @@ export function OccurrencesTable({ facts, projectName, teams = [], onNavigateToR
     const dataToExport = sorted.map(f => ({
       Data: f.date,
       Descrição: f.description,
-      Classificação: f.category || 'Não classificada',
+      Classificação: registered(f.category) || 'Não classificada',
       Turma: teams.find(t => t.id === f.teamId)?.name || f.teamId,
       'Impacto (h)': f.status === 'SEM_DURACAO_EXPLICITA' ? '—' : f.impactHours,
       Responsabilidade: ELIGIBILITY_CONFIG[f.eligibility]?.label || f.eligibility
@@ -211,27 +216,26 @@ export function OccurrencesTable({ facts, projectName, teams = [], onNavigateToR
                 <tr key={i} style={{ background: i % 2 === 0 ? 'transparent' : '#f8fafc' }}>
                   <td style={{ ...tdStyle, color: '#64748b', whiteSpace: 'nowrap' }}>{f.date}</td>
                   <td style={{ ...tdStyle, color: '#1e293b', maxWidth: 200, whiteSpace: 'normal' }}>{f.description}</td>
-                  <td style={{ ...tdStyle, color: '#334155', maxWidth: 160, whiteSpace: 'normal' }}>
-                    <input 
-                      type="text" 
-                      defaultValue={f.category || ''} 
-                      placeholder="Ex: Falta de Material"
-                      onBlur={(e) => {
-                         if (e.target.value !== f.category && onCategoryChange) {
-                           onCategoryChange(f.rdoId, f.occurrenceIndex, e.target.value);
-                         }
-                      }}
-                      onKeyDown={(e) => {
-                         if (e.key === 'Enter') {
-                           e.currentTarget.blur();
-                         }
+                  <td style={{ ...tdStyle, color: '#334155', minWidth: 260, maxWidth: 340 }}>
+                    <select
+                      value={registered(f.category)}
+                      title={registered(f.category) || 'Não classificada'}
+                      disabled={!onCategoryChange}
+                      onChange={(e) => {
+                        if (e.target.value !== registered(f.category) && onCategoryChange) {
+                          onCategoryChange(f.rdoId, f.occurrenceIndex, e.target.value);
+                        }
                       }}
                       style={{
-                         width: '100%', padding: '6px 8px', borderRadius: '6px',
-                         background: '#f8fafc', border: '1px solid #e2e8f0',
-                         color: '#0f172a', fontSize: '13px'
+                        width: '100%', padding: '6px 8px', borderRadius: '6px',
+                        background: '#f8fafc', border: '1px solid #e2e8f0',
+                        color: registered(f.category) ? '#0f172a' : '#94a3b8', fontSize: '13px', cursor: 'pointer',
+                        textOverflow: 'ellipsis'
                       }}
-                    />
+                    >
+                      <option value="">Não classificada</option>
+                      {classificationNames.map(name => <option key={name} value={name}>{name}</option>)}
+                    </select>
                   </td>
                   <td style={{ ...tdStyle, color: '#64748b' }}>{teams.find(t => t.id === f.teamId)?.name || f.teamId}</td>
                   <td style={{ ...tdStyle, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: f.impactHours > 0 ? '#b45309' : '#64748b' }}>

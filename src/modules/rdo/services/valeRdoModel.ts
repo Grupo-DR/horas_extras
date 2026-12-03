@@ -318,7 +318,7 @@ export const mapValeExtraction = (
   }));
 
   const occurrences: Occurrence[] = AREA_LABEL[detail.condicaoArea]
-    ? [{ description: `Área ${AREA_LABEL[detail.condicaoArea]} (Condições da Área do RDO Vale)`, category: "CONDICAO_AREA" }]
+    ? [{ description: `Área ${AREA_LABEL[detail.condicaoArea]} (Condições da Área do RDO Vale)` }]
     : [];
 
   return {

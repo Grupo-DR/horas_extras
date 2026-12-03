@@ -2,71 +2,16 @@
  * occurrenceEngine.ts
  * Motor de Ocorrências
  *
- * Analisa descrições de ocorrências via regras determinísticas de regex e
- * as classifica em categorias, responsabilidades e elegibilidade para pleito.
+ * Transforma as ocorrências dos RDOs em fatos para a análise. Classificação e
+ * responsabilidade são sempre escolha do usuário: nada é preenchido automaticamente.
  */
 
 import { RDOData } from '../../../types';
-import {
-  OccurrenceFact,
-  OccurrenceCategory,
-  OccurrenceResponsibility,
-  OccurrenceEligibility,
-  OccurrenceStatus
-} from '../types/analyticsTypes';
+import { OccurrenceFact, OccurrenceEligibility, OccurrenceStatus } from '../types/analyticsTypes';
 
 export interface BuildOccurrenceFactsParams {
   projectId: string;
   rdos: RDOData[];
-}
-
-export interface OccurrenceClassification {
-  category: OccurrenceCategory;
-  responsibility: OccurrenceResponsibility;
-  eligibility: OccurrenceEligibility;
-}
-
-/**
- * Classifica a ocorrência com base em palavras-chave determinísticas.
- */
-export function classifyOccurrence(description: string): OccurrenceClassification {
-  const text = description.toLowerCase();
-
-  const rules: { regex: RegExp; result: OccurrenceClassification }[] = [
-    {
-      regex: /(trem|trens|circulação|circulacao|faixa|malha|intervalo operacional)/,
-      result: { category: 'CIRCULACAO_TRENS', responsibility: 'CONTRATANTE_OPERACAO', eligibility: 'Contratante' }
-    },
-    {
-      regex: /(falta de mão de obra|falta de mao de obra|falta de efetivo|equipe desfalcada)/,
-      result: { category: 'FALTA_MAO_OBRA', responsibility: 'CONTRATADA', eligibility: 'Contratada' }
-    },
-    {
-      regex: /(falta de equipamento|falta de ferramenta|avaria|manutenção própria|manutencao propria)/,
-      result: { category: 'EQUIPAMENTO_FERRAMENTA', responsibility: 'CONTRATADA', eligibility: 'Contratada' }
-    },
-    {
-      regex: /(chuva forte|clima impeditivo)/,
-      result: { category: 'CLIMA', responsibility: 'INDETERMINADA', eligibility: 'Força maior' }
-    },
-    {
-      regex: /(feriado|sábado|sabado|domingo)/,
-      result: { category: 'CALENDARIO', responsibility: 'CALENDARIO', eligibility: 'Não Classificado' }
-    }
-  ];
-
-  for (const rule of rules) {
-    if (rule.regex.test(text)) {
-      return rule.result;
-    }
-  }
-
-  // Fallback
-  return {
-    category: 'OUTRA',
-    responsibility: 'INDETERMINADA',
-    eligibility: 'Não Classificado'
-  };
 }
 
 /**
@@ -85,7 +30,6 @@ export function buildOccurrenceFacts(params: BuildOccurrenceFactsParams): { fact
       const occ = occurrences[i];
       const minutes = occ.impactTimeMinutes || 0;
       const hours = minutes / 60;
-      const classification = classifyOccurrence(occ.description);
       const status: OccurrenceStatus = hours > 0 ? 'DURACAO_CALCULADA' : 'SEM_DURACAO_EXPLICITA';
 
       facts.push({
@@ -96,8 +40,7 @@ export function buildOccurrenceFacts(params: BuildOccurrenceFactsParams): { fact
         teamId: rdo.teamId,
         description: occ.description,
         category: occ.category || '',
-        responsibility: classification.responsibility,
-        eligibility: (occ.eligibility as OccurrenceEligibility) || classification.eligibility,
+        eligibility: (occ.eligibility as OccurrenceEligibility) || 'Não Classificado',
         impactMinutes: minutes,
         impactHours: hours,
         status

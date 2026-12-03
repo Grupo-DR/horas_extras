@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { 
   Save, X, Plus, Trash2, HardHat, Truck, ClipboardList, AlertTriangle, 
   MessageSquare, Calendar, FileText, Hash, Cloud, CloudRain
 } from 'lucide-react';
 import { RDOData, Project, Team, WorkerGroup, Equipment, Activity, Occurence } from '../types';
 import { formatMoney, getServiceByCode } from '../utils';
+import { useParametersStore } from '../src/stores/parametersStore';
+import { sortClassifications } from '../utils/occurrenceClassifications';
 
 interface RDOEditFormProps {
   rdo: RDOData;
@@ -22,6 +24,16 @@ export const RDOEditForm: React.FC<RDOEditFormProps> = ({
   onCancel 
 }) => {
   const [formData, setFormData] = useState<RDOData>({ ...rdo });
+
+  // Opções do campo Classificação: só o cadastro da aba Parâmetros (sem texto livre).
+  const classifications = useParametersStore(s => s.occurrenceClassifications);
+  const classificationsLoaded = useParametersStore(s => s.loaded);
+  const loadParameters = useParametersStore(s => s.actions.loadParameters);
+  useEffect(() => {
+    if (!classificationsLoaded) loadParameters();
+  }, [classificationsLoaded, loadParameters]);
+  const classificationOptions = useMemo(() => sortClassifications(classifications), [classifications]);
+  const classificationNames = useMemo(() => new Set(classifications.map(c => c.name)), [classifications]);
 
   const handleChange = (field: keyof RDOData, value: any) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -528,13 +540,15 @@ export const RDOEditForm: React.FC<RDOEditFormProps> = ({
                     </div>
                     <div>
                       <label className={labelClass}>Classificação</label>
-                      <input 
-                        type="text" 
-                        value={occ.category || ''} 
+                      <select
+                        value={occ.category && classificationNames.has(occ.category) ? occ.category : ''}
                         onChange={e => updateOccurrence(idx, 'category', e.target.value)}
                         className={inputClass}
-                        placeholder="Ex: Falta de Material"
-                      />
+                        title={occ.category && classificationNames.has(occ.category) ? occ.category : 'Não classificada'}
+                      >
+                        <option value="">Não classificada</option>
+                        {classificationOptions.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
+                      </select>
                     </div>
                     <div>
                       <label className={labelClass}>Impacto (min)</label>

@@ -87,7 +87,7 @@ describe('mapValeExtraction', () => {
 
   it('registra área parcialmente operável como ocorrência', () => {
     expect(rdo.occurrences).toHaveLength(1);
-    expect(rdo.occurrences[0].category).toBe('CONDICAO_AREA');
+    expect(rdo.occurrences[0].category).toBeUndefined(); // classificação é escolha do usuário
   });
 });
 

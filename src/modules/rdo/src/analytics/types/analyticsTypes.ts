@@ -436,12 +436,6 @@ export interface ProductivityFact {
 
 export type OccurrenceCategory = string;
 
-export type OccurrenceResponsibility =
-  | 'CONTRATANTE_OPERACAO'
-  | 'CONTRATADA'
-  | 'INDETERMINADA'
-  | 'CALENDARIO';
-
 export type OccurrenceEligibility =
   | 'Contratante'
   | 'Contratada'
@@ -466,8 +460,9 @@ export interface OccurrenceFact {
   date: string;
   teamId: string;
   description: string;
+  /** Classificação escolhida pelo usuário (cadastro da aba Parâmetros); vazio = não classificada. */
   category: OccurrenceCategory;
-  responsibility: OccurrenceResponsibility;
+  /** Responsabilidade escolhida pelo usuário; sem escolha = 'Não Classificado'. */
   eligibility: OccurrenceEligibility;
   impactMinutes: number;
   impactHours: number;

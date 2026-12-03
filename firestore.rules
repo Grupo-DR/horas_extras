@@ -769,6 +769,16 @@ service cloud.firestore {
       allow read: if canReadModule('construction_rdo');
       allow write: if canWriteModule('construction_rdo');
     }
+    // Parâmetros do RDO Online (um documento por cadastro, ex.: occurrence_classifications).
+    match /construction_parameters/{id} {
+      allow read: if canReadModule('construction_rdo');
+      allow write: if canWriteModule('construction_rdo');
+    }
+    // Seguros dos contratos (documento único "portfolio").
+    match /construction_insurance/{id} {
+      allow read: if canReadModule('construction_rdo');
+      allow write: if canWriteModule('construction_rdo');
+    }
     // Planejamento diário por equipe (até a 1.4.2 ficava só no navegador).
     match /construction_daily_plans/{id} {
       allow read: if canReadModule('construction_rdo');

@@ -14,6 +14,8 @@ import { RDODetail } from '../../../../components/RDODetail';
 import { ProjectList } from '../../../../components/ProjectList';
 import { RDOList } from '../../../../components/RDOList';
 import { ProjectWorkspace } from '../components/ProjectWorkspace';
+import { ProjectSwitcher } from '../../../../components/project/ProjectSwitcher';
+import { Project } from '../../../../types';
 
 export const ProjectsPage: React.FC = () => {
   const projects = useProjectStore((state) => state.projects);
@@ -46,12 +48,28 @@ export const ProjectsPage: React.FC = () => {
   const { setCurrentRDO, deleteRdo, saveRdo, handleFileUpload, exportToCSV } = useRdoActions();
 
   // Navigation handlers
-  const handleSelectProject = (project: any) => {
+  const handleSelectProject = (project: Project) => {
     setSelectedProject(project);
     setProjectTab('TEAMS');
     setCurrentView('TEAMS_LIST');
     setCurrentRDO(null);
   };
+
+  /** Troca de obra pela barra do topo: fica na mesma aba. */
+  const handleSwitchProject = (project: Project) => {
+    setSelectedProject(project);
+    setSelectedTeam(null);
+    setCurrentRDO(null);
+  };
+
+  const backToProjects = () => {
+    setCurrentView('PROJECT_LIST');
+    setSelectedProject(null);
+    setSelectedTeam(null);
+    setCurrentRDO(null);
+  };
+
+  const showSwitcher = currentView === 'TEAMS_LIST' && !!selectedProject && !currentRDO;
 
   const handleSelectTeam = (team: Team) => {
     setSelectedTeam(team);
@@ -123,16 +141,25 @@ export const ProjectsPage: React.FC = () => {
 
   return (
     <>
-      <Breadcrumbs 
-        activeMenu={activeMenu}
-        currentView={currentView}
-        selectedProject={selectedProject}
-        selectedTeam={selectedTeam}
-        currentRDO={currentRDO}
-        onNavigateToProjects={() => { setCurrentView('PROJECT_LIST'); setSelectedProject(null); setSelectedTeam(null); setCurrentRDO(null); }}
-        onNavigateToTeams={() => { setCurrentView('TEAMS_LIST'); setSelectedTeam(null); setCurrentRDO(null); }}
-        onNavigateToRDOs={() => { setCurrentView('RDO_LIST'); setCurrentRDO(null); }}
-      />
+      {showSwitcher ? (
+        <ProjectSwitcher
+          projects={projects}
+          selectedId={selectedProject.id}
+          onSelect={handleSwitchProject}
+          onBackToList={backToProjects}
+        />
+      ) : (
+        <Breadcrumbs
+          activeMenu={activeMenu}
+          currentView={currentView}
+          selectedProject={selectedProject}
+          selectedTeam={selectedTeam}
+          currentRDO={currentRDO}
+          onNavigateToProjects={backToProjects}
+          onNavigateToTeams={() => { setCurrentView('TEAMS_LIST'); setSelectedTeam(null); setCurrentRDO(null); }}
+          onNavigateToRDOs={() => { setCurrentView('RDO_LIST'); setCurrentRDO(null); }}
+        />
+      )}
 
       {currentRDO ? (
         <RDODetail 
@@ -159,7 +186,8 @@ export const ProjectsPage: React.FC = () => {
           )}
 
           {currentView === 'TEAMS_LIST' && selectedProject && (
-            <ProjectWorkspace project={selectedProject} onSelectTeam={handleSelectTeam} onOpenRdo={handleOpenRdo} />
+            // key: ao trocar de obra, filtros e mês do calendário recomeçam para a obra nova.
+            <ProjectWorkspace key={selectedProject.id} project={selectedProject} onSelectTeam={handleSelectTeam} onOpenRdo={handleOpenRdo} />
           )}
 
           {currentView === 'RDO_LIST' && (
