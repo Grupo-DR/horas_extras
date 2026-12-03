@@ -42,8 +42,9 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({ project, onS
 
   const uploadPriceTable = async (file: File) => {
     try {
-      await handleServicesUpload(file);
-      toast.success('Tabela de preços importada.');
+      const r = await handleServicesUpload(file);
+      const removed = r.removedInvalid ? ` ${r.removedInvalid} item(ns) sem código removido(s).` : '';
+      toast.success(`Tabela de preços importada (${r.source}): ${r.imported} serviço(s).${removed}`);
     } catch (err) {
       toast.error(`Erro ao importar a tabela: ${errorMessage(err, 'verifique o formato.')}`);
     }

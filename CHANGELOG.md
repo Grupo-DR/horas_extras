@@ -4,6 +4,16 @@ Todas as mudanças relevantes do DR Nexus, da mais nova para a mais antiga.
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões em [SemVer](https://semver.org/lang/pt-BR/). Regra completa: README, seção "Versionamento".
 
+## [1.13.1] - 2026-12-03
+
+### Corrigido
+- **Obras: importação do QQP da VLI** — o quadro é reconhecido pelo cabeçalho (CODIGO SAP) em qualquer coluna e
+  lido da aba preenchida (ignora a cópia sem quantidades e a alternativa sem preços). Código do serviço = código
+  SAP, como no RDO da VLI; código repetido com preços diferentes (mobilizações/desmobilizações) leva o nº do item
+  (ex.: `S.VPI-00001/9`). Antes entrava tudo com código "undefined".
+- Importação da tabela de preços remove itens sem código deixados por importações anteriores, recusa arquivo
+  em formato não reconhecido e informa modelo, aba e quantidade de serviços importados.
+
 ## [1.13.0] - 2026-12-02
 
 ### Adicionado

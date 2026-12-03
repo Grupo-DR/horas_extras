@@ -4,6 +4,7 @@ import { FirestoreProjectRepository } from '../repositories/FirestoreProjectRepo
 import { generateUUID, parseExcelDate } from '../../utils';
 import { read, utils } from 'xlsx';
 import { isValePQ, parseValePQ } from '../../services/valePQParser';
+import { isVliQQP, parseVliQQP } from '../../services/vliQQPParser';
 
 const projectRepo = new FirestoreProjectRepository();
 
@@ -15,6 +16,21 @@ export interface ProjectInput {
   rdoModel: RdoModelId;
 }
 
+/** Resumo da importação da tabela de preços. */
+export interface ServicesImportResult {
+  /** Modelo reconhecido e aba lida (ex.: "QQP VLI · aba QQP INFRA"). */
+  source: string;
+  imported: number;
+  /** Itens sem código (de importações antigas com formato não reconhecido) removidos. */
+  removedInvalid: number;
+}
+
+/** Código vazio ou "undefined"/"null": item lixo de importação com colunas trocadas. */
+export const isInvalidServiceCode = (code: unknown): boolean => {
+  const c = String(code ?? '').trim().toLowerCase();
+  return !c || c === 'undefined' || c === 'null';
+};
+
 interface ProjectState {
   projects: Project[];
   selectedProject: Project | null;
@@ -24,7 +40,7 @@ interface ProjectState {
     loadProjects: () => Promise<Project[]>;
     saveProject: (input: ProjectInput, isEditMode: boolean, editingItemId: string | null) => Promise<void>;
     deleteProject: (id: string) => Promise<void>;
-    handleServicesUpload: (file: File) => Promise<void>;
+    handleServicesUpload: (file: File) => Promise<ServicesImportResult>;
     saveAccommodations: (accommodations: Accommodation[]) => Promise<void>;
     saveEquipmentAssets: (equipmentAssets: ProjectEquipment[]) => Promise<void>;
     saveCostItems: (costItems: ProjectCostItem[]) => Promise<void>;
@@ -88,48 +104,55 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     },
     handleServicesUpload: async (file) => {
       const selected = get().selectedProject;
-      if (!file || !selected) return;
+      if (!file || !selected) throw new Error('Nenhuma obra selecionada.');
 
       const arrayBuffer = await file.arrayBuffer();
       const workbook = read(arrayBuffer);
-      const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-      const jsonData = utils.sheet_to_json(worksheet, { header: 1 });
 
-      // PQ da Vale tem layout próprio; as demais seguem o modelo padrão (código, escopo, unidade, valor, início, fim).
-      const newServices: ServiceItem[] = isValePQ(workbook) ? parseValePQ(workbook) : [];
-
-      if (!isValePQ(workbook)) jsonData.forEach((row: any) => {
-        if (row.length >= 4) {
-          const code = String(row[0]);
-          if (code && !['código', 'code', 'item', 'cód. item'].includes(code.toLowerCase())) {
-            const val = row[3];
-            let numVal = 0;
-            if (typeof val === 'number') numVal = val;
-            else if (typeof val === 'string') {
-              numVal = parseFloat(val.replace('R$', '').replace(/\./g, '').replace(',', '.').trim());
-            }
-
-            // A utility function to parse the Excel date to string
-            const parsedStartDate = row[4] ? parseExcelDate(row[4]) : undefined;
-            const parsedEndDate = row[5] ? parseExcelDate(row[5]) : undefined;
-
-            newServices.push({
-              code: code,
-              scope: String(row[1]),
-              unit: String(row[2]),
-              value: numVal || 0,
-              startDate: parsedStartDate,
-              endDate: parsedEndDate
-            });
+      // PQ da Vale e QQP da VLI têm layout próprio; as demais seguem o modelo padrão
+      // (código, escopo, unidade, valor, início, fim) na primeira aba, a partir da coluna A.
+      let newServices: ServiceItem[] = [];
+      let source = 'Modelo padrão';
+      if (isValePQ(workbook)) {
+        newServices = parseValePQ(workbook);
+        source = 'PQ Vale';
+      } else if (isVliQQP(workbook)) {
+        const qqp = parseVliQQP(workbook);
+        newServices = qqp.services;
+        source = `QQP VLI · aba ${qqp.sheet}`;
+      } else {
+        const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+        const jsonData = utils.sheet_to_json<unknown[]>(worksheet, { header: 1, defval: '' });
+        jsonData.forEach((row) => {
+          if (row.length < 4) return;
+          const code = String(row[0] ?? '').trim();
+          if (isInvalidServiceCode(code) || ['código', 'codigo', 'code', 'item', 'cód. item'].includes(code.toLowerCase())) return;
+          const val = row[3];
+          let numVal = 0;
+          if (typeof val === 'number') numVal = val;
+          else if (typeof val === 'string') {
+            numVal = parseFloat(val.replace('R$', '').replace(/\./g, '').replace(',', '.').trim());
           }
+          newServices.push({
+            code,
+            scope: String(row[1] ?? ''),
+            unit: String(row[2] ?? ''),
+            value: numVal || 0,
+            startDate: row[4] ? parseExcelDate(row[4]) : undefined,
+            endDate: row[5] ? parseExcelDate(row[5]) : undefined,
+          });
+        });
+        if (newServices.length === 0) {
+          throw new Error('formato não reconhecido. Use a PQ da Vale, o QQP da VLI ou o modelo padrão (código, escopo, unidade, valor na coluna A em diante).');
         }
-      });
+      }
 
       // Merge new services with existing ones.
       // If a service with same code, startDate and endDate exists, overwrite it.
       // Otherwise, keep both.
-      let existingServices = selected.services || [];
-      const services = [...existingServices];
+      const existingServices = selected.services || [];
+      const services = existingServices.filter(s => !isInvalidServiceCode(s.code));
+      const removedInvalid = existingServices.length - services.length;
 
       newServices.forEach(newS => {
         const index = services.findIndex(s => s.code === newS.code && s.startDate === newS.startDate && s.endDate === newS.endDate);
@@ -148,6 +171,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         projects: updatedProjects,
         selectedProject: updatedProject
       });
+      return { source, imported: newServices.length, removedInvalid };
     },
     saveAccommodations: async (accommodations) => {
       const selected = get().selectedProject;
