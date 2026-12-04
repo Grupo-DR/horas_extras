@@ -56,7 +56,7 @@ export function buildProductivityFacts(
       let actualProductivityPerHour = 0;
       let unit = 'UN';
 
-      const { composition } = matchActivityToComposition(activity, compositions, params.projectServices);
+      const { composition } = matchActivityToComposition(activity, compositions, params.projectServices, rdo.date);
 
       if (composition) {
         unit = composition.unit || unit;

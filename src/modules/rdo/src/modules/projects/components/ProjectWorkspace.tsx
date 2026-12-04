@@ -2,7 +2,7 @@ import React from 'react';
 import { toast } from 'sonner';
 import { Project, RDOData, Team } from '../../../../types';
 import { ProjectTab, isCostItemTab } from '../../../constants/projectTabs';
-import { useProjectActions } from '../../../stores/projectStore';
+import { ImportPriceTableVersionInput, useProjectActions } from '../../../stores/projectStore';
 import { useTeamActions, useTeamStore } from '../../../stores/teamStore';
 import { useRdoStore } from '../../../stores/rdoStore';
 import { useUiActions, useUiState } from '../../../stores/uiStore';
@@ -33,20 +33,21 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({ project, onS
   const contractDataMap = useContractDataMap();
   const { projectTab } = useUiState();
   const { setProjectTab, openCreateModal, openEditModal } = useUiActions();
-  const { handleServicesUpload, saveAccommodations, saveEquipmentAssets, saveCostItems } = useProjectActions();
+  const { importPriceTableVersion, saveAccommodations, saveEquipmentAssets, saveCostItems } = useProjectActions();
   const { deleteTeam } = useTeamActions();
   const { saveContractData } = usePlanningActions();
 
   const teamCount = teams.filter(t => t.projectId === project.id).length;
   const contractData = contractDataMap[project.id] ?? null;
 
-  const uploadPriceTable = async (file: File) => {
+  const uploadPriceTable = async (input: ImportPriceTableVersionInput) => {
     try {
-      const r = await handleServicesUpload(file);
-      const removed = r.removedInvalid ? ` ${r.removedInvalid} item(ns) sem código removido(s).` : '';
-      toast.success(`Tabela de preços importada (${r.source}): ${r.imported} serviço(s).${removed}`);
+      const r = await importPriceTableVersion(input);
+      const adjusted = r.adjustedVersions ? ` ${r.adjustedVersions} versão(ões) anterior(es) atualizada(s).` : '';
+      toast.success(`Tabela v${r.versionNumber} importada (${r.source}): ${r.imported} serviço(s).${adjusted}`);
     } catch (err) {
       toast.error(`Erro ao importar a tabela: ${errorMessage(err, 'verifique o formato.')}`);
+      throw err;
     }
   };
 
@@ -79,7 +80,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({ project, onS
           />
         );
       case 'SERVICES':
-        return <PriceTableTab project={project} onUpload={uploadPriceTable} />;
+        return <PriceTableTab project={project} onImportVersion={uploadPriceTable} />;
       case 'LODGING':
         return <AccommodationsTab project={project} onSave={saveAccommodations} />;
       case 'EQUIPMENT':

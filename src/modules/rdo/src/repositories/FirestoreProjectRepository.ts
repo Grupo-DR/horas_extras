@@ -3,6 +3,13 @@ import { db } from '../../services/firebase';
 import { COLLECTIONS } from '../constants/firestoreCollections';
 import { Project } from '../../types';
 import { ProjectRepository } from './ProjectRepository';
+import { stripUndefined } from './FirestorePriceTableRepository';
+
+/** Remove campos somente-em-memória (versões da tabela ficam em coleção própria). */
+const toPersistedProject = (project: Project) => {
+  const { priceTableVersions: _omit, ...rest } = project;
+  return stripUndefined(rest);
+};
 
 export class FirestoreProjectRepository implements ProjectRepository {
   async getAll(): Promise<Project[]> {
@@ -16,11 +23,11 @@ export class FirestoreProjectRepository implements ProjectRepository {
   }
 
   async save(project: Project): Promise<void> {
-    await setDoc(doc(db, COLLECTIONS.PROJECTS, project.id), project);
+    await setDoc(doc(db, COLLECTIONS.PROJECTS, project.id), toPersistedProject(project));
   }
 
   async update(project: Project): Promise<void> {
-    await setDoc(doc(db, COLLECTIONS.PROJECTS, project.id), project);
+    await setDoc(doc(db, COLLECTIONS.PROJECTS, project.id), toPersistedProject(project));
   }
 
   async delete(id: string): Promise<void> {

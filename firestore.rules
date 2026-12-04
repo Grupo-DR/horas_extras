@@ -799,6 +799,11 @@ service cloud.firestore {
       allow read: if canReadModule('construction_rdo');
       allow write: if canWriteModule('construction_rdo');
     }
+    // Versões da tabela de preços por obra (1 documento por upload/versão).
+    match /construction_price_table_versions/{id} {
+      allow read: if canReadModule('construction_rdo');
+      allow write: if canWriteModule('construction_rdo');
+    }
 
     match /{document=**} {
       allow read, write: if false;

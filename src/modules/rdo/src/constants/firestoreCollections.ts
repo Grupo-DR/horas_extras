@@ -12,4 +12,6 @@ export const COLLECTIONS = {
   PARAMETERS: "construction_parameters",
   /** Carteira de seguros (documento único "portfolio"). */
   INSURANCE: "construction_insurance",
+  /** Versões da tabela de preços por obra (1 documento por upload/versão). */
+  PRICE_TABLE_VERSIONS: "construction_price_table_versions",
 } as const;

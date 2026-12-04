@@ -4,6 +4,38 @@ Todas as mudanças relevantes do DR Nexus, da mais nova para a mais antiga.
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões em [SemVer](https://semver.org/lang/pt-BR/). Regra completa: README, seção "Versionamento".
 
+## [1.14.0] - 2026-12-03
+
+### Adicionado
+- **Obras: versionamento e vigência da Tabela de Preços** — cada importação gera uma versão (`v1`, `v2`...) com
+  auditoria completa (data/hora, quem importou, arquivo/modelo, origem: Contrato original, Aditivo, Renovação do
+  contrato ou Reajuste, observação opcional e período de vigência), armazenada em coleção própria
+  (`construction_price_table_versions`) para não estourar o limite de 1 MB por obra no Firestore e pronta para
+  espelhamento no BigQuery.
+- **Modal de importação com controle de histórico e conflito de datas** — permite escolher entre preservar o
+  histórico (valer a partir do período informado) ou alterar todo o histórico; detecta sobreposições de datas,
+  exibe exatamente quais versões serão ajustadas/substituídas e exige confirmação explícita antes de salvar.
+- **Histórico consultável na aba Tabela de preços** — card com a versão ativa no topo, lista de versões
+  anteriores clicável para inspecionar preços antigos e controle de permissão via `useCanWriteRdo()`.
+- **Inteligência Contratual: redesenho da aba Ocorrências** — KPIs com horas e % por responsabilidade, progresso
+  de triagem e pendentes clicáveis; ranking horizontal empilhado por responsabilidade (sem rótulos cortados,
+  clicável para filtrar e com opção de ocultar "Não classificada"); painel de distribuição por responsabilidade;
+  busca por texto, pílulas rápidas, combobox pesquisável nas 91 classificações e classificação manual em lote;
+  Excel exportado com 2 abas (`Ocorrências` + `Resumo por Classificação`).
+
+### Corrigido
+- **Inteligência Contratual (Ocorrências):** corrigida ordenação cronológica de datas (`DD/MM/AAAA`) e
+  unificado o filtro de responsabilidade (incluindo registros legados `POTENCIAL_PLEITO` / `RISCO_CONTRATADA`).
+- **Cálculo financeiro de RDOs por data de vigência** — `getServiceByCode`, `calculateRDOTotal`, `ProductionPriceTable`,
+  `RDOList`, `RDODetail`, `RDOEditForm`, `ContractIntelligence` (fallback) e o prompt da IA do RDO Vale agora
+  resolvem preços pela data do RDO (sem duplicar códigos nem aplicar preços novos retroativamente sobre o histórico).
+- **RDO fora de vigência** — RDOs cuja data não esteja coberta por nenhuma versão ativa ficam com valor R$ 0,00
+  e recebem indicação visual ("Fora da vigência"); obras legadas sem versão continuam válidas até o primeiro
+  upload versionado (quando são migradas automaticamente como `v1 Legado`).
+
+### Infra
+- Regra do Firestore adicionada para `construction_price_table_versions` (leitura/escrita vinculadas ao módulo `construction_rdo`).
+
 ## [1.13.1] - 2026-12-03
 
 ### Corrigido

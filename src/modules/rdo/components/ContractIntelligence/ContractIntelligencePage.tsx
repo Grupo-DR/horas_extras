@@ -16,6 +16,7 @@ import {
 import { Project, RDOData, Team } from '../../types';
 import { getDimensions, getCompositions } from '../../services/firestoreService';
 import { generateUUID } from '../../utils';
+import { flattenActiveVersionServices } from '../../utils/priceTableVersioning';
 
 import {
   DimensionImportResult, CompositionImportResult,
@@ -145,6 +146,49 @@ export default function ContractIntelligencePage({
     [updateOccurrence]
   );
 
+  /** Aplica classificação/responsabilidade manualmente em lote, agrupando por RDO para evitar sobrescrita concorrente. */
+  const handleBatchOccurrenceUpdate = useCallback(async (
+    targets: { rdoId: string; occurrenceIndex: number }[],
+    patch: { category?: string; eligibility?: string }
+  ) => {
+    if (targets.length === 0) return;
+    const indicesByRdo = new Map<string, Set<number>>();
+    for (const t of targets) {
+      const set = indicesByRdo.get(t.rdoId) ?? new Set<number>();
+      set.add(t.occurrenceIndex);
+      indicesByRdo.set(t.rdoId, set);
+    }
+
+    try {
+      for (const [rdoId, indices] of indicesByRdo.entries()) {
+        const rdoToUpdate = rdos.find(r => r.id === rdoId);
+        if (!rdoToUpdate?.occurrences) continue;
+        const occurrences = rdoToUpdate.occurrences.map((o, i) =>
+          indices.has(i) ? { ...o, ...patch } : o
+        );
+        await rdoActions.saveRdo({ ...rdoToUpdate, occurrences });
+      }
+
+      setOccurrenceFacts(facts =>
+        facts.map(f => {
+          const matched = indicesByRdo.get(f.rdoId)?.has(f.occurrenceIndex);
+          if (!matched) return f;
+          return {
+            ...f,
+            ...(patch.category !== undefined && { category: patch.category }),
+            ...(patch.eligibility !== undefined && {
+              eligibility: patch.eligibility as OccurrenceFact['eligibility'],
+            }),
+          };
+        })
+      );
+      toast.success(`${targets.length} ocorrência(s) atualizada(s).`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível salvar as ocorrências selecionadas.');
+      throw err;
+    }
+  }, [rdos, rdoActions]);
+
   // Filtros Globais
   const [globalDateRange, setGlobalDateRange] = useState<{start: string, end: string}>({ start: '', end: '' });
   const [globalTeamFilter, setGlobalTeamFilter] = useState<string>('ALL');
@@ -267,15 +311,16 @@ export default function ContractIntelligencePage({
       }
 
       if (projectRdos.length > 0) {
+        const versionedServices = flattenActiveVersionServices(selectedProject);
         // Measurement
-        const mRes = buildMeasurementFacts({ projectId: selectedProject.id, rdos: projectRdos, compositions: activeCompositions, projectServices: selectedProject.services || [] });
+        const mRes = buildMeasurementFacts({ projectId: selectedProject.id, rdos: projectRdos, compositions: activeCompositions, projectServices: versionedServices });
         setMeasureFacts(mRes.facts);
         mRes.warnings.forEach(w => addWarning(w, 'MEDICAO'));
         const okMeasurements = mRes.facts.filter(f => f.status === 'ENCONTRADA_COMPOSICAO' || f.status === 'EQUIVALENCIA_NOME' || f.status === 'PRECO_SERVICES_FALLBACK').length;
         if (okMeasurements > 0) addSuccess(`Foram medidas e cruzadas com sucesso ${okMeasurements} atividades com a base contratual e serviços associados.`, 'MEDICAO');
 
         // Productivity
-        const pRes = buildProductivityFacts({ projectId: selectedProject.id, rdos: projectRdos, compositions: activeCompositions, projectServices: selectedProject.services || [] });
+        const pRes = buildProductivityFacts({ projectId: selectedProject.id, rdos: projectRdos, compositions: activeCompositions, projectServices: versionedServices });
         setProdFacts(pRes.facts);
         pRes.warnings.forEach(w => addWarning(w, 'PRODUTIVIDADE'));
         const okProd = pRes.facts.filter(f => f.status === 'ACIMA_COMPOSICAO' || f.status === 'CONFORME_COMPOSICAO' || f.status === 'ABAIXO_COMPOSICAO').length;
@@ -581,7 +626,17 @@ export default function ContractIntelligencePage({
           
           {activeTab === 'PRODUTIVIDADE' && <ProductivityTable facts={filteredProdFacts} projectName={selectedProject.name} />}
           
-          {activeTab === 'OCORRENCIAS' && <OccurrencesTable facts={filteredOccurrenceFacts} projectName={selectedProject.name} teams={projectTeams} onNavigateToRDO={onNavigateToRDO} onCategoryChange={handleCategoryChange} onEligibilityChange={handleEligibilityChange} />}
+          {activeTab === 'OCORRENCIAS' && (
+            <OccurrencesTable
+              facts={filteredOccurrenceFacts}
+              projectName={selectedProject.name}
+              teams={projectTeams}
+              onNavigateToRDO={onNavigateToRDO}
+              onCategoryChange={handleCategoryChange}
+              onEligibilityChange={handleEligibilityChange}
+              onBatchUpdate={handleBatchOccurrenceUpdate}
+            />
+          )}
           
           { activeTab === 'IMPRODUTIVIDADE' && <IdlenessTable facts={filteredIdlenessFacts} projectName={selectedProject.name} /> }
           

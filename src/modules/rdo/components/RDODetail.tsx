@@ -7,6 +7,7 @@ import {
 import { toast } from 'sonner';
 import { RDOData, Project, Team } from '../types';
 import { formatMoney, getServiceByCode } from '../utils';
+import { evaluateRdoPricing, PRICE_TABLE_ORIGIN_LABELS } from '../utils/priceTableVersioning';
 import { RDOEditForm } from './RDOEditForm';
 
 interface RDODetailProps {
@@ -53,6 +54,7 @@ export const RDODetail: React.FC<RDODetailProps> = ({
     );
   }
   let totalFinancial = 0;
+  const pricingInfo = evaluateRdoPricing(currentRDO, selectedProject);
 
   const workforceCount = currentRDO.workforce.reduce((acc, curr) => acc + curr.count, 0);
   const totalManHours = currentRDO.workforce.reduce((acc, curr) => acc + curr.totalHours, 0);
@@ -76,6 +78,16 @@ export const RDODetail: React.FC<RDODetailProps> = ({
               <Calendar className="w-3.5 h-3.5" />
               {currentRDO.date}
             </div>
+            {pricingInfo.outOfValidity ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-amber-50 text-amber-800 text-[10px] font-bold rounded-full border border-amber-200">
+                <AlertTriangle className="w-3 h-3" />
+                Fora da vigência de preços (R$ 0,00)
+              </span>
+            ) : pricingInfo.version ? (
+              <span className="px-2.5 py-1 bg-slate-100 text-slate-600 text-[10px] font-bold rounded-full border border-slate-200">
+                Tabela v{pricingInfo.version.versionNumber} · {PRICE_TABLE_ORIGIN_LABELS[pricingInfo.version.originType]}
+              </span>
+            ) : null}
           </div>
           <h2 className="text-4xl font-black text-slate-900 tracking-tighter">RDO #{currentRDO.reportNumber}</h2>
         </div>
@@ -314,7 +326,9 @@ export const RDODetail: React.FC<RDODetailProps> = ({
             </thead>
             <tbody className="divide-y divide-slate-100">
               {currentRDO.activities.map((act, idx) => {
-                const serviceItem = act.code && selectedProject ? getServiceByCode(selectedProject, act.code) : undefined;
+                const serviceItem = act.code && selectedProject
+                  ? getServiceByCode(selectedProject, act.code, currentRDO.date)
+                  : undefined;
                 const itemTotal = serviceItem && act.quantity ? serviceItem.value * act.quantity : 0;
                 totalFinancial += itemTotal;
                 

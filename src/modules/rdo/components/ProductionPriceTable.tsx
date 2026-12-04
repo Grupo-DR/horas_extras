@@ -1,6 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Project, RDOData, Team, ServiceItem } from '../types';
 import { formatMoney } from '../utils';
+import {
+  getDeduplicatedProjectServices,
+  getProjectPriceTableItemCount,
+  hasProjectPriceTable,
+  resolveServiceForDate,
+} from '../utils/priceTableVersioning';
 import { 
   Building2, 
   Search, 
@@ -68,18 +74,19 @@ export const ProductionPriceTable: React.FC<ProductionPriceTableProps> = ({
     return date.toLocaleString('pt-BR', { month: 'long', year: 'numeric' });
   };
 
-  // Aggregate executed quantities for the selected project
-  const executedQuantities = useMemo(() => {
-    if (!filterProject || filterProject === 'all') return new Map<string, number>();
+  // Valoriza cada RDO na sua respectiva data antes de consolidar por código (evita duplicidade e respeita histórico de preços).
+  const executedByCode = useMemo(() => {
+    if (!selectedProject || !filterProject || filterProject === 'all') {
+      return new Map<string, { qty: number; value: number }>();
+    }
 
-    const counts = new Map<string, number>();
-    
-    // Filter RDOS that belong to teams of this project
+    const totalsMap = new Map<string, { qty: number; value: number }>();
+
     const projectTeams = new Set(teams.filter(t => t.projectId === filterProject).map(t => t.id));
     const projectRdos = rdos.filter(r => {
       const matchesTeam = projectTeams.has(r.teamId);
       if (!matchesTeam) return false;
-      
+
       if (filterMonth !== 'all') {
         const [day, month, year] = r.date.split('/').map(Number);
         const rMonthKey = `${year}-${String(month).padStart(2, '0')}`;
@@ -91,32 +98,42 @@ export const ProductionPriceTable: React.FC<ProductionPriceTableProps> = ({
     projectRdos.forEach(rdo => {
       rdo.activities.forEach(act => {
         if (act.code && act.quantity) {
-          const current = counts.get(act.code) || 0;
-          counts.set(act.code, current + act.quantity);
+          const code = act.code.trim();
+          const resolved = resolveServiceForDate(selectedProject, code, rdo.date);
+          const unitVal = resolved.service ? resolved.service.value : 0;
+          const current = totalsMap.get(code) || { qty: 0, value: 0 };
+          totalsMap.set(code, {
+            qty: current.qty + act.quantity,
+            value: current.value + act.quantity * unitVal,
+          });
         }
       });
     });
 
-    return counts;
-  }, [rdos, teams, filterProject, filterMonth]);
+    return totalsMap;
+  }, [rdos, teams, selectedProject, filterProject, filterMonth]);
+
+  const deduplicatedServices = useMemo<ServiceItem[]>(
+    () => getDeduplicatedProjectServices(selectedProject),
+    [selectedProject]
+  );
 
   const filteredServices = useMemo(() => {
-    if (!selectedProject?.services) return [];
-    
-    return selectedProject.services.filter(s => 
-      s.code.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      s.scope.toLowerCase().includes(searchTerm.toLowerCase())
-    );
-  }, [selectedProject, searchTerm]);
+    const term = searchTerm.trim().toLowerCase();
+    return term
+      ? deduplicatedServices.filter(
+          s => s.code.toLowerCase().includes(term) || s.scope.toLowerCase().includes(term)
+        )
+      : deduplicatedServices;
+  }, [deduplicatedServices, searchTerm]);
 
   const totals = useMemo(() => {
     let totalValue = 0;
     filteredServices.forEach(s => {
-      const qty = executedQuantities.get(s.code) || 0;
-      totalValue += qty * s.value;
+      totalValue += executedByCode.get(s.code.trim())?.value || 0;
     });
     return { totalValue };
-  }, [filteredServices, executedQuantities]);
+  }, [filteredServices, executedByCode]);
 
   return (
     <div className="animate-fade-in space-y-8 pb-12">
@@ -205,7 +222,7 @@ export const ProductionPriceTable: React.FC<ProductionPriceTableProps> = ({
             Escolha um centro de custo para visualizar sua tabela de preços e o acumulado de produção.
           </p>
         </div>
-      ) : !selectedProject.services || selectedProject.services.length === 0 ? (
+      ) : !hasProjectPriceTable(selectedProject) ? (
         <div className="py-28 glass-panel rounded-2xl border border-dashed border-slate-200 flex flex-col items-center justify-center text-center px-6">
           <div className="bg-amber-500/10 p-8 rounded-full mb-8 shadow-inner border border-amber-500/20">
             <FileSpreadsheet className="w-14 h-14 text-amber-600 opacity-60" />
@@ -233,7 +250,7 @@ export const ProductionPriceTable: React.FC<ProductionPriceTableProps> = ({
               </div>
               <div className="glass-card px-6 py-3 rounded-2xl border border-slate-200">
                 <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Itens na Tabela</p>
-                <p className="text-xl font-black text-blue-600 mt-1">{selectedProject.services.length}</p>
+                <p className="text-xl font-black text-blue-600 mt-1">{getProjectPriceTableItemCount(selectedProject)}</p>
               </div>
             </div>
           </div>
@@ -251,12 +268,13 @@ export const ProductionPriceTable: React.FC<ProductionPriceTableProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredServices.map((service, idx) => {
-                    const qty = executedQuantities.get(service.code) || 0;
-                    const total = qty * service.value;
+                  {filteredServices.map((service) => {
+                    const entry = executedByCode.get(service.code.trim());
+                    const qty = entry?.qty || 0;
+                    const total = entry?.value || 0;
                     
                     return (
-                      <tr key={idx} className="hover:bg-slate-50 transition-colors group">
+                      <tr key={service.code} className="hover:bg-slate-50 transition-colors group">
                         <td className="py-5 px-8 font-mono text-xs text-blue-600/70 font-bold tracking-tight">
                           {service.code}
                         </td>

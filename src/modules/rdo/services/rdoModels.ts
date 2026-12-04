@@ -3,6 +3,7 @@
  * (Minhas Obras > editar obra); a leitura por IA segue o modelo da obra.
  */
 import { Project, RDOData, RdoModelId } from '../types';
+import { getDeduplicatedProjectServices, hasProjectPriceTable } from '../utils/priceTableVersioning';
 import { extractRDOData } from './geminiService';
 import { extractValeRDO } from './valeRdoModel';
 
@@ -24,7 +25,7 @@ export const rdoModelLabel = (id?: RdoModelId): string =>
 
 /** Pré-requisitos da obra para ler RDOs no seu modelo; checado uma vez antes do lote. */
 export const assertProjectReadyForUpload = (project: Project | null | undefined): void => {
-  if (project?.rdoModel === 'VALE_NOVAS_FERROVIAS' && !project.services?.length) {
+  if (project?.rdoModel === 'VALE_NOVAS_FERROVIAS' && !hasProjectPriceTable(project)) {
     throw new Error('Importe a PQ da obra (aba Tabela de preços) antes de enviar RDOs no modelo Vale.');
   }
 };
@@ -37,7 +38,8 @@ export const extractRDOForProject = async (
 ): Promise<RDOData> => {
   assertProjectReadyForUpload(project);
   if (project?.rdoModel === 'VALE_NOVAS_FERROVIAS') {
-    return extractValeRDO(base64, mimeType, project!.services);
+    // Envia cada código uma única vez (versão ativa mais recente); o preço é resolvido depois pela data do RDO.
+    return extractValeRDO(base64, mimeType, getDeduplicatedProjectServices(project));
   }
   return extractRDOData(base64, mimeType);
 };

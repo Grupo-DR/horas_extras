@@ -81,6 +81,12 @@ export interface Project {
   createdAt: string;
   address?: string;
   services: ServiceItem[];
+  /** Versões da tabela de preços hidratadas em memória (persistidas em `construction_price_table_versions`). */
+  priceTableVersions?: PriceTableVersion[];
+  /** Resumo leve da última versão importada (persistido em `construction_projects`). */
+  latestPriceTableMeta?: PriceTableVersionSummary;
+  /** Quantidade total de versões da tabela de preços registradas na obra. */
+  priceTableVersionCount?: number;
   /** Hotéis e casas (alojamentos) usados pela obra. */
   accommodations?: Accommodation[];
   /** Equipamentos cadastrados na obra (próprios ou locados), com período e valor. */
@@ -159,6 +165,58 @@ export interface ServiceItem {
   value: number;
   startDate?: string;
   endDate?: string;
+}
+
+/** Origem/motivo de uma versão da tabela de preços da obra. */
+export type PriceTableOriginType = 'ORIGINAL' | 'ADITIVO' | 'RENOVACAO' | 'REAJUSTE' | 'LEGADO';
+
+/** Regra aplicada no upload quando já existia tabela na obra. */
+export type PriceTableApplyMode = 'FROM_PERIOD' | 'ALL_HISTORY';
+
+/** Estado de vigência da versão: ativa na linha do tempo ou substituída. */
+export type PriceTableVersionStatus = 'ACTIVE' | 'SUPERSEDED';
+
+export interface PriceTableActor {
+  uid: string;
+  name: string;
+  email: string;
+}
+
+/** Item enxuto dentro de uma versão da tabela de preços (a vigência pertence à versão). */
+export interface PriceTableServiceItem {
+  code: string;
+  scope: string;
+  unit: string;
+  value: number;
+}
+
+/** Resumo leve de uma versão da tabela de preços (usado no cabeçalho da obra e em listas). */
+export interface PriceTableVersionSummary {
+  id: string;
+  versionNumber: number;
+  originType: PriceTableOriginType;
+  referenceNote?: string;
+  fileName: string;
+  source: string;
+  applyMode: PriceTableApplyMode;
+  /** Vigência informada originalmente no upload ("AAAA-MM-DD"); preservada para auditoria. */
+  importedStartDate?: string;
+  importedEndDate?: string;
+  /** Vigência efetiva após eventuais recortes por conflito ("AAAA-MM-DD"). */
+  effectiveStartDate?: string;
+  effectiveEndDate?: string;
+  status: PriceTableVersionStatus;
+  importedAt: string;
+  importedBy: PriceTableActor;
+  itemCount: number;
+}
+
+/** Versão completa da tabela de preços (coleção `construction_price_table_versions`). */
+export interface PriceTableVersion extends PriceTableVersionSummary {
+  projectId: string;
+  supersededAt?: string;
+  supersededByVersionId?: string;
+  items: PriceTableServiceItem[];
 }
 
 export interface Team {

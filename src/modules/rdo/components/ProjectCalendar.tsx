@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ChevronLeft, ChevronRight, Cloud, CloudRain, Sun } from 'lucide-react';
 import { Project, RDOData, Team } from '../types';
 import { formatMoney } from '../utils';
+import { hasProjectPriceTable } from '../utils/priceTableVersioning';
 import { getDimensions } from '../services/firestoreService';
 import type { DimensionItem } from '../src/analytics/types/analyticsTypes';
 import { Clima, DiaCalendario, mesMaisRecente, montarMes } from '../utils/rdoCalendar';
@@ -53,7 +54,7 @@ export const ProjectCalendar: React.FC<ProjectCalendarProps> = ({ project, teams
   }, [project?.id]);
 
   const mes = useMemo(() => montarMes(mesAtual.ano, mesAtual.mes, rdosObra, project, dimensoes), [mesAtual, rdosObra, project, dimensoes]);
-  const hasPrices = (project?.services?.length ?? 0) > 0;
+  const hasPrices = hasProjectPriceTable(project);
   const teamName = (id: string) => projectTeams.find(t => t.id === id)?.name ?? '—';
 
   const mudarMes = (delta: number) => {

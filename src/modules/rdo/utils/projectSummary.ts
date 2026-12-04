@@ -4,6 +4,7 @@
  */
 import { Project, RDOData, Team } from '../types';
 import { calculateRDOTotal, parseDate } from '../utils';
+import { getProjectPriceTableItemCount } from './priceTableVersioning';
 
 /** Clientes sugeridos no cadastro e reconhecidos no nome da obra. */
 export const KNOWN_CLIENTS = ['Vale', 'VLI', 'Rumo'] as const;
@@ -82,7 +83,7 @@ export const summarizeProjects = (
         client: clientOf(project),
         teamCount: teams.filter((t) => t.projectId === project.id).length,
         rdoCount: projectRdos.length,
-        serviceCount: project.services?.length ?? 0,
+        serviceCount: getProjectPriceTableItemCount(project),
         ...lastRdoInfo(projectRdos, today),
       };
     })

@@ -3,9 +3,10 @@ import { ClipboardList, Download, FileSpreadsheet, Trash2, Upload } from 'lucide
 import { exportRDOsToExcel } from '../utils/excelExportUtils';
 import * as db from '../services/firestoreService';
 import { HistogramItem, RDOData, Team, Project } from '../types';
-import { formatMoney, calculateRDOTotal, parseDate } from '../utils';
+import { formatMoney, parseDate } from '../utils';
+import { evaluateRdoPricing } from '../utils/priceTableVersioning';
 import { headcount, pendingReviewCount } from '../utils/projectSummary';
-import { Button, ClickableRow, EmptyState, PageHeader, RowMenu, SearchInput, TableCard, Td, Th } from './ui';
+import { Badge, Button, ClickableRow, EmptyState, PageHeader, RowMenu, SearchInput, TableCard, Td, Th } from './ui';
 
 interface RDOListProps {
   rdos: RDOData[];
@@ -26,11 +27,14 @@ export const RDOList: React.FC<RDOListProps> = ({
   const [search, setSearch] = useState('');
   const [histograms, setHistograms] = useState<HistogramItem[]>([]);
 
-  // RDOs da turma, do mais recente para o mais antigo, já com a produção calculada.
+  // RDOs da turma, do mais recente para o mais antigo, já com a produção calculada na vigência da data.
   const teamRdos = useMemo(() => rdos
     .filter(r => r.teamId === selectedTeam?.id)
     .sort((a, b) => parseDate(b.date).getTime() - parseDate(a.date).getTime())
-    .map(rdo => ({ rdo, total: calculateRDOTotal(rdo, selectedProject || undefined), review: pendingReviewCount(rdo) })),
+    .map(rdo => {
+      const pricing = evaluateRdoPricing(rdo, selectedProject || undefined);
+      return { rdo, total: pricing.total, outOfValidity: pricing.outOfValidity, review: pendingReviewCount(rdo) };
+    }),
   [rdos, selectedTeam, selectedProject]);
 
   const visible = useMemo(() => {
@@ -99,7 +103,7 @@ export const RDOList: React.FC<RDOListProps> = ({
           </tr>
         </thead>
         <tbody>
-          {visible.map(({ rdo, total, review }) => (
+          {visible.map(({ rdo, total, outOfValidity, review }) => (
             <ClickableRow key={rdo.id} onOpen={() => onSelectRDO(rdo)} label={`Abrir RDO ${rdo.reportNumber ?? ''} de ${rdo.date}`}>
               <Td className="whitespace-nowrap font-medium text-slate-900">nº {rdo.reportNumber || '—'}</Td>
               <Td className="whitespace-nowrap">{rdo.date}</Td>
@@ -111,7 +115,16 @@ export const RDOList: React.FC<RDOListProps> = ({
                   ? <span className="text-amber-700" title="Atividades com código ou quantidade a conferir">{review} a revisar</span>
                   : <span className="text-slate-400">—</span>}
               </Td>
-              <Td align="right" className="whitespace-nowrap text-slate-900">{formatMoney(total)}</Td>
+              <Td align="right" className="whitespace-nowrap text-slate-900">
+                <div className="inline-flex items-center justify-end gap-1.5">
+                  {outOfValidity && (
+                    <Badge tone="warning" title="Data deste RDO fora da vigência da tabela de preços">
+                      Fora da vigência
+                    </Badge>
+                  )}
+                  <span>{formatMoney(total)}</span>
+                </div>
+              </Td>
               <Td align="right" className="w-10">
                 <RowMenu
                   label={`Ações do RDO ${rdo.reportNumber ?? ''}`}

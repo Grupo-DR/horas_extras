@@ -3,6 +3,7 @@
  * a barra de abas e o roteamento do conteúdo partem daqui.
  */
 import { CostItemCategory, Project } from '../../types';
+import { getProjectPriceTableItemCount } from '../../utils/priceTableVersioning';
 
 export type ProjectTab =
   | 'TEAMS'
@@ -36,7 +37,7 @@ const countCostItems = (category: CostItemCategory) => (project: Project) =>
 
 export const PROJECT_TABS: readonly ProjectTabDefinition[] = [
   { id: 'TEAMS', label: 'Turmas', count: (_, { teamCount }) => teamCount },
-  { id: 'SERVICES', label: 'Tabela de preços', count: project => project.services?.length ?? 0 },
+  { id: 'SERVICES', label: 'Tabela de preços', count: project => getProjectPriceTableItemCount(project) },
   { id: 'LODGING', label: 'Alojamentos', count: project => project.accommodations?.length ?? 0 },
   { id: 'EQUIPMENT', label: 'Equipamentos', count: project => project.equipmentAssets?.length ?? 0 },
   { id: 'ADM_LOCAL', label: COST_CATEGORY_LABELS.ADM_LOCAL, count: countCostItems('ADM_LOCAL') },

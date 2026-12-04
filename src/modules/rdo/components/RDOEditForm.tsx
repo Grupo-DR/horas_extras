@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { RDOData, Project, Team, WorkerGroup, Equipment, Activity, Occurence } from '../types';
 import { formatMoney, getServiceByCode } from '../utils';
+import { evaluateRdoPricing, getServicesForDate } from '../utils/priceTableVersioning';
 import { useParametersStore } from '../src/stores/parametersStore';
 import { sortClassifications } from '../utils/occurrenceClassifications';
 
@@ -123,10 +124,9 @@ export const RDOEditForm: React.FC<RDOEditFormProps> = ({
     }));
   };
 
-  const totalFinancial = formData.activities.reduce((sum, act) => {
-    const serviceItem = act.code ? getServiceByCode(project, act.code) : undefined;
-    return sum + (serviceItem && act.quantity ? serviceItem.value * act.quantity : 0);
-  }, 0);
+  const availableServices = getServicesForDate(project, formData.date);
+  const pricingInfo = evaluateRdoPricing(formData, project);
+  const totalFinancial = pricingInfo.total;
 
   const inputClass = "w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:ring-2 focus:ring-blue-500/50 outline-none transition-all placeholder:text-slate-500";
   const labelClass = "block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5 ml-1";
@@ -392,6 +392,11 @@ export const RDOEditForm: React.FC<RDOEditFormProps> = ({
               <Plus className="w-3.5 h-3.5" /> Adicionar
             </button>
           </div>
+          {pricingInfo.outOfValidity && (
+            <div className="px-8 py-3 bg-amber-50 border-b border-amber-200 text-xs text-amber-900 font-medium">
+              A data deste RDO ({formData.date || 'não informada'}) está fora da vigência de todas as tabelas de preços ativas da obra. Os valores permanecerão em R$ 0,00.
+            </div>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
               <thead className="text-[10px] font-black text-slate-500 uppercase tracking-widest bg-slate-50">
@@ -406,12 +411,13 @@ export const RDOEditForm: React.FC<RDOEditFormProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {formData.activities.map((act, idx) => {
-                  const serviceItem = act.code ? getServiceByCode(project, act.code) : undefined;
+                  const serviceItem = act.code ? getServiceByCode(project, act.code, formData.date) : undefined;
                   const itemTotal = serviceItem && act.quantity ? serviceItem.value * act.quantity : 0;
+                  const codeInSelect = availableServices.some(s => s.code.trim() === (act.code ?? '').trim());
                   return (
                     <tr key={idx} className="hover:bg-slate-50 transition-colors group">
                       <td className="px-8 py-3">
-                        {project.services?.length ? (
+                        {availableServices.length > 0 ? (
                           // Obra com tabela de serviços: escolher o item da lista evita código digitado errado.
                           <select
                             value={act.code || ''}
@@ -430,11 +436,11 @@ export const RDOEditForm: React.FC<RDOEditFormProps> = ({
                             className="w-full bg-transparent border-none text-blue-600 focus:ring-0 outline-none p-0 font-mono text-xs cursor-pointer"
                           >
                             <option value="" className="bg-white">— sem código —</option>
-                            {act.code && !serviceItem && (
+                            {act.code && !codeInSelect && (
                               <option value={act.code} className="bg-white">{act.code} (fora da tabela)</option>
                             )}
-                            {project.services.map(s => (
-                              <option key={`${s.code}_${s.startDate ?? ''}`} value={s.code} className="bg-white">
+                            {availableServices.map(s => (
+                              <option key={s.code} value={s.code} className="bg-white">
                                 {s.code} · {s.scope} ({s.unit})
                               </option>
                             ))}

@@ -1,4 +1,5 @@
 import { Project, RDOData, ServiceItem } from './types';
+import { evaluateRdoPricing, resolveServiceForDate } from './utils/priceTableVersioning';
 
 export const formatMoney = (val: number) => {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val);
@@ -58,23 +59,12 @@ export const isDateInRange = (dateToCheck: string, startDate?: string, endDate?:
   return true;
 };
 
-export const getServiceByCode = (project: Project, code: string): ServiceItem | undefined => {
-  if (!project.services) return undefined;
-  return project.services.find(s => s.code.trim() === code.trim());
+export const getServiceByCode = (project: Project, code: string, rdoDate?: string): ServiceItem | undefined => {
+  return resolveServiceForDate(project, code, rdoDate).service;
 };
 
 export const calculateRDOTotal = (rdo: RDOData, project?: Project) => {
-  if (!project || !project.services) return 0;
-  let total = 0;
-  rdo.activities.forEach(act => {
-    if (act.code && act.quantity) {
-      const service = getServiceByCode(project, act.code);
-      if (service) {
-        total += service.value * act.quantity;
-      }
-    }
-  });
-  return total;
+  return evaluateRdoPricing(rdo, project).total;
 };
 
 /**

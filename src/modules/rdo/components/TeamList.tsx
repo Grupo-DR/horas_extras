@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { Team, RDOData, Project } from '../types';
 import { formatMoney } from '../utils';
+import { hasProjectPriceTable } from '../utils/priceTableVersioning';
 import { TeamSummary, summarizeTeams } from '../utils/projectSummary';
 import { Button, ClickableRow, EmptyState, PageHeader, RowMenu, SortableTh, TableCard, Td, Th, compareValues, useSort } from './ui';
 
@@ -38,7 +39,7 @@ export const TeamList: React.FC<TeamListProps> = ({
     [summaries, sort]
   );
   const totalProduction = useMemo(() => summaries.reduce((sum, s) => sum + s.production, 0), [summaries]);
-  const hasPrices = (selectedProject?.services?.length ?? 0) > 0;
+  const hasPrices = hasProjectPriceTable(selectedProject);
   const showPeriod = !compact;
   const showProduction = !compact || hasPrices;
 
