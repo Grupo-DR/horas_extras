@@ -1,4 +1,4 @@
-export type MainMenu = 'DASHBOARD' | 'PROJECTS' | 'CONTRACT_INTELLIGENCE' | 'PLANNING' | 'INSURANCE' | 'PARAMETERS';
+export type MainMenu = 'DASHBOARD' | 'INDICATORS' | 'PROJECTS' | 'CONTRACT_INTELLIGENCE' | 'PLANNING' | 'INSURANCE' | 'PARAMETERS';
 
 /**
  * Valor de planejamento inserido pelo engenheiro para uma equipe em uma data específica.

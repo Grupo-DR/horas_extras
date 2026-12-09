@@ -4,6 +4,34 @@ Todas as mudanças relevantes do DR Nexus, da mais nova para a mais antiga.
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões em [SemVer](https://semver.org/lang/pt-BR/). Regra completa: README, seção "Versionamento".
 
+## [1.15.0] - 2026-12-08
+
+### Adicionado
+- **Módulo Financeiro (`/financeiro`) — lakehouse BigQuery** via Cloud Functions `finConsulta` e `finLancamentos`:
+  - **Visão Gerencial**: filtros de comparativo (`Budget`/`Forecast`), base de receita (Medições/Faturamento), ano,
+    meses, tipo de CC e regional; **Evolução Mensal** em tabela ou gráfico (Budget em linha, Forecast e Real em
+    colunas); cards **Faturamento / Custo Obras / Custo Adm / Margem Bruta**; **Demonstrativos Financeiros
+    Gerenciais** (Regional 01, Regional 02, Sede + Ativos com título dinâmico, Total) com expansão
+    Grupo → Descrição → Conta. Desvios só em verde/vermelho; desvio de margem como diferença em %.
+  - **Centros de Custo**: só CCs **ativos** (status da dimensão); botões de CC para trocar o demonstrativo, que
+    mostra Budget/Forecast, Real, Dif. R$, % do faturamento (previsto e real) e **% Fat. Desvio** (aderência),
+    com filtro "Só não aderentes"; ranking por CC DR (faturamento, custo e margem) abaixo.
+  - **Análise de Dados**: estrutura de custos — **custos diretos e indiretos** das obras (tipo da conta na
+    dimensão: 4.1.2 direto, 4.1.1 indireto) e **despesas administrativas** (CCs da Sede) — em cards, gráfico
+    mensal (R$ ou % do faturamento) e tabela Receita → Impostos → Margem das Obras → Resultado, aberta por grupo
+    e conta.
+  - **Lançamentos da conta**: clique numa conta para ver as notas (data, obra/CC, documento, fornecedor/cliente,
+    histórico, pedido, valor), com busca, ordenação, conferência com o Real e exportação para Excel.
+  - Exportação do demonstrativo para Excel em níveis Grupo → Descrição → Conta → Lançamentos.
+  - **Acesso em piloto**: só super admin e quem tiver a liberação individual **"Financeiro · Gerencial"** no
+    cadastro de usuários (verificado também no servidor). Card na tela inicial só para quem tem acesso.
+- **Obras · Indicadores** (menu abaixo do Painel Geral): previsto × realizado acumulados até o mês — avanço
+  financeiro (Curva S), mão de obra direta e indireta e equipamentos (histograma × RDOs, homem/mês) — com filtros
+  de regional, obra e mês, cards consolidados, tabela Indicador | Análise | Status e comparação por obra.
+- **Inteligência Contratual (Ocorrências)**: gráfico vertical com horas e quantidade de impactos por
+  classificação e **Matriz de Pressão Diária** (mapa de calor do mês, clique filtra o dia); exportação de
+  Ocorrências ganha a aba `Pressão Diária`.
+
 ## [1.14.0] - 2026-12-03
 
 ### Adicionado

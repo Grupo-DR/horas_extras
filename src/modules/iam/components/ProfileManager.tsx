@@ -129,7 +129,12 @@ const ProfileManager: React.FC = () => {
                 construction_rdo,
                 ssma,
                 bi_reports,
-                features: canGrantFeatures ? { clockinAudit: editingUser.features?.clockinAudit === true } : undefined
+                features: canGrantFeatures
+                    ? {
+                        clockinAudit: editingUser.features?.clockinAudit === true,
+                        financeiroGerencial: editingUser.features?.financeiroGerencial === true,
+                    }
+                    : undefined
             });
 
             // Update local state
@@ -830,6 +835,24 @@ const ProfileManager: React.FC = () => {
                                                     onChange={(e) => setEditingUser({
                                                         ...editingUser,
                                                         features: { ...editingUser.features, clockinAudit: e.target.checked }
+                                                    })}
+                                                    className="mt-1 w-4 h-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
+                                                />
+                                            </label>
+                                        )}
+
+                                        {canGrantFeatures && (
+                                            <label className="flex items-start justify-between gap-4 pt-3 border-t border-gray-200 cursor-pointer">
+                                                <span>
+                                                    <span className="block text-sm font-medium text-gray-700">Financeiro · Gerencial (piloto)</span>
+                                                    <span className="block text-[10px] text-gray-400">Visão Gerencial, Centros de Custo e Análise de Dados do lakehouse. Liberação individual, só super admin concede.</span>
+                                                </span>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={editingUser.features?.financeiroGerencial === true}
+                                                    onChange={(e) => setEditingUser({
+                                                        ...editingUser,
+                                                        features: { ...editingUser.features, financeiroGerencial: e.target.checked }
                                                     })}
                                                     className="mt-1 w-4 h-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
                                                 />

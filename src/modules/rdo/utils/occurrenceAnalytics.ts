@@ -3,7 +3,7 @@
  * da aba Ocorrências (Inteligência Contratual).
  */
 import { OccurrenceFact } from '../src/analytics/types/analyticsTypes';
-import { toIsoDate } from './priceTableVersioning';
+import { isoToBrDate, toIsoDate } from './priceTableVersioning';
 
 export type CanonicalEligibility =
   | 'Contratante'
@@ -189,7 +189,9 @@ export interface ClassificationRankingRow {
   isUnclassified: boolean;
   totalHours: number;
   count: number;
+  avgHours: number;
   pctHours: number;
+  pctCount: number;
   contratanteHours: number;
   contratadaHours: number;
   forcaMaiorHours: number;
@@ -199,9 +201,10 @@ export interface ClassificationRankingRow {
 export const buildClassificationRanking = (
   facts: OccurrenceFact[],
   registeredSet: Set<string>,
-  options?: { hideUnclassified?: boolean }
+  options?: { hideUnclassified?: boolean; sortBy?: 'hours' | 'count' }
 ): ClassificationRankingRow[] => {
   const hideUnclassified = options?.hideUnclassified ?? false;
+  const sortBy = options?.sortBy ?? 'hours';
   const map = new Map<
     string,
     {
@@ -216,6 +219,7 @@ export const buildClassificationRanking = (
   >();
 
   let displayedTotalHours = 0;
+  let displayedTotalCount = 0;
 
   for (const f of facts) {
     const cat = resolveRegisteredCategory(f.category, registeredSet);
@@ -225,6 +229,7 @@ export const buildClassificationRanking = (
     const name = cat || UNCLASSIFIED_LABEL;
     const h = Number.isFinite(f.impactHours) ? f.impactHours : 0;
     displayedTotalHours += h;
+    displayedTotalCount += 1;
 
     const entry = map.get(name) ?? {
       isUnclassified,
@@ -254,17 +259,211 @@ export const buildClassificationRanking = (
       isUnclassified: e.isUnclassified,
       totalHours: Number(e.totalHours.toFixed(2)),
       count: e.count,
+      avgHours: e.count > 0 ? Number((e.totalHours / e.count).toFixed(2)) : 0,
       pctHours: displayedTotalHours > 0 ? (e.totalHours / displayedTotalHours) * 100 : 0,
+      pctCount: displayedTotalCount > 0 ? (e.count / displayedTotalCount) * 100 : 0,
       contratanteHours: Number(e.contratanteHours.toFixed(2)),
       contratadaHours: Number(e.contratadaHours.toFixed(2)),
       forcaMaiorHours: Number(e.forcaMaiorHours.toFixed(2)),
       naoClassificadoHours: Number(e.naoClassificadoHours.toFixed(2)),
     }))
     .sort((a, b) => {
-      if (b.totalHours !== a.totalHours) return b.totalHours - a.totalHours;
-      if (b.count !== a.count) return b.count - a.count;
+      if (sortBy === 'count') {
+        if (b.count !== a.count) return b.count - a.count;
+        if (b.totalHours !== a.totalHours) return b.totalHours - a.totalHours;
+      } else {
+        if (b.totalHours !== a.totalHours) return b.totalHours - a.totalHours;
+        if (b.count !== a.count) return b.count - a.count;
+      }
       return a.name.localeCompare(b.name, 'pt-BR');
     });
+};
+
+// ─── Matriz de Pressão Diária (Mapa de Calor Seg–Dom) ────────────────────────
+
+export interface DailyOccurrencePressure {
+  iso: string;
+  brDate: string;
+  day: number;
+  count: number;
+  hours: number;
+  contratanteHours: number;
+  contratadaHours: number;
+  forcaMaiorHours: number;
+  naoClassificadoHours: number;
+  topCategories: { name: string; count: number; hours: number }[];
+}
+
+export interface MonthPressureCell {
+  iso: string;
+  day: number;
+  inMonth: boolean;
+  pressure: DailyOccurrencePressure | null;
+}
+
+export interface MonthPressureCalendar {
+  monthKey: string; // "AAAA-MM"
+  year: number;
+  month: number; // 1..12
+  weeks: MonthPressureCell[][];
+  totalHours: number;
+  totalCount: number;
+  daysWithImpact: number;
+  maxDayHours: number;
+  maxDayCount: number;
+  peakDay: DailyOccurrencePressure | null;
+}
+
+export const buildDailyPressureByDate = (
+  facts: OccurrenceFact[],
+  registeredSet: Set<string>
+): { byDate: Map<string, DailyOccurrencePressure>; availableMonths: string[] } => {
+  const accum = new Map<
+    string,
+    {
+      count: number;
+      hours: number;
+      contratanteHours: number;
+      contratadaHours: number;
+      forcaMaiorHours: number;
+      naoClassificadoHours: number;
+      categories: Map<string, { count: number; hours: number }>;
+    }
+  >();
+
+  const months = new Set<string>();
+
+  for (const f of facts) {
+    const iso = toIsoDate(f.date);
+    if (!iso) continue;
+    months.add(iso.slice(0, 7));
+
+    const entry = accum.get(iso) ?? {
+      count: 0,
+      hours: 0,
+      contratanteHours: 0,
+      contratadaHours: 0,
+      forcaMaiorHours: 0,
+      naoClassificadoHours: 0,
+      categories: new Map(),
+    };
+
+    const h = Number.isFinite(f.impactHours) ? f.impactHours : 0;
+    entry.count += 1;
+    entry.hours += h;
+
+    const elig = normalizeEligibility(f.eligibility);
+    if (elig === 'Contratante') entry.contratanteHours += h;
+    else if (elig === 'Contratada') entry.contratadaHours += h;
+    else if (elig === 'Força maior') entry.forcaMaiorHours += h;
+    else entry.naoClassificadoHours += h;
+
+    const catName = resolveRegisteredCategory(f.category, registeredSet) || UNCLASSIFIED_LABEL;
+    const cat = entry.categories.get(catName) ?? { count: 0, hours: 0 };
+    cat.count += 1;
+    cat.hours += h;
+    entry.categories.set(catName, cat);
+
+    accum.set(iso, entry);
+  }
+
+  const byDate = new Map<string, DailyOccurrencePressure>();
+  for (const [iso, e] of accum.entries()) {
+    const day = Number(iso.slice(8, 10));
+    const topCategories = Array.from(e.categories.entries())
+      .map(([name, c]) => ({ name, count: c.count, hours: Number(c.hours.toFixed(2)) }))
+      .sort((a, b) => b.hours - a.hours || b.count - a.count)
+      .slice(0, 3);
+
+    byDate.set(iso, {
+      iso,
+      brDate: isoToBrDate(iso),
+      day,
+      count: e.count,
+      hours: Number(e.hours.toFixed(2)),
+      contratanteHours: Number(e.contratanteHours.toFixed(2)),
+      contratadaHours: Number(e.contratadaHours.toFixed(2)),
+      forcaMaiorHours: Number(e.forcaMaiorHours.toFixed(2)),
+      naoClassificadoHours: Number(e.naoClassificadoHours.toFixed(2)),
+      topCategories,
+    });
+  }
+
+  const availableMonths = Array.from(months).sort((a, b) => b.localeCompare(a));
+  return { byDate, availableMonths };
+};
+
+/** Monta a grade mensal Seg–Dom (segunda = coluna 0, domingo = coluna 6) para a Matriz de Pressão. */
+export const buildMonthPressureCalendar = (
+  monthKey: string,
+  byDate: Map<string, DailyOccurrencePressure>
+): MonthPressureCalendar => {
+  const [year, month] = monthKey.split('-').map(Number);
+  const firstDay = new Date(Date.UTC(year, month - 1, 1));
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+  // Converte getUTCDay (0=Dom..6=Sáb) para índice Seg=0..Dom=6
+  const startOffset = (firstDay.getUTCDay() + 6) % 7;
+
+  const cells: MonthPressureCell[] = [];
+  for (let i = 0; i < startOffset; i++) {
+    cells.push({ iso: `pad-start-${i}`, day: 0, inMonth: false, pressure: null });
+  }
+
+  let totalHours = 0;
+  let totalCount = 0;
+  let daysWithImpact = 0;
+  let maxDayHours = 0;
+  let maxDayCount = 0;
+  let peakDay: DailyOccurrencePressure | null = null;
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    const iso = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const pressure = byDate.get(iso) ?? null;
+    if (pressure) {
+      totalHours += pressure.hours;
+      totalCount += pressure.count;
+      daysWithImpact += 1;
+      if (pressure.hours > maxDayHours) maxDayHours = pressure.hours;
+      if (pressure.count > maxDayCount) maxDayCount = pressure.count;
+      if (!peakDay || pressure.hours > peakDay.hours || (pressure.hours === peakDay.hours && pressure.count > peakDay.count)) {
+        peakDay = pressure;
+      }
+    }
+    cells.push({ iso, day: d, inMonth: true, pressure });
+  }
+
+  while (cells.length % 7 !== 0) {
+    cells.push({ iso: `pad-end-${cells.length}`, day: 0, inMonth: false, pressure: null });
+  }
+
+  const weeks: MonthPressureCell[][] = [];
+  for (let i = 0; i < cells.length; i += 7) {
+    weeks.push(cells.slice(i, i + 7));
+  }
+
+  return {
+    monthKey,
+    year,
+    month,
+    weeks,
+    totalHours: Number(totalHours.toFixed(2)),
+    totalCount,
+    daysWithImpact,
+    maxDayHours: Number(maxDayHours.toFixed(2)),
+    maxDayCount,
+    peakDay,
+  };
+};
+
+/** Nível de intensidade (0..4) para o mapa de calor, proporcional ao pico do mês. */
+export const pressureIntensityLevel = (value: number, maxValue: number): 0 | 1 | 2 | 3 | 4 => {
+  if (value <= 0 || maxValue <= 0) return 0;
+  const ratio = value / maxValue;
+  if (ratio <= 0.25) return 1;
+  if (ratio <= 0.5) return 2;
+  if (ratio <= 0.75) return 3;
+  return 4;
 };
 
 export type OccurrenceSortKey = 'date' | 'description' | 'category' | 'team' | 'impactHours' | 'eligibility';

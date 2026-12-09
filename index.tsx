@@ -33,6 +33,7 @@ import { CentroInteligenciaView } from './src/pages/CentroInteligencia/CentroInt
 import { PowerBiView } from './src/pages/CentroInteligencia/PowerBiView';
 import { MarketIndicatorsView } from './src/pages/Indicadores/MarketIndicatorsView';
 import RdoApp from './src/modules/rdo/RdoApp';
+import FinanceiroApp from './src/modules/financeiro/FinanceiroApp';
 import { CargasFinanceirasPage } from './src/modules/financeiro/pages/CargasFinanceirasPage';
 import SSMAApp from './src/modules/ssma/SSMAApp';
 
@@ -170,6 +171,16 @@ root.render(
                 element={
                   <PrivateRoute>
                     <CargasFinanceirasPage />
+                  </PrivateRoute>
+                }
+              />
+
+              {/* MÓDULO FINANCEIRO (Visão Gerencial / Lakehouse BigQuery) */}
+              <Route
+                path="/financeiro/*"
+                element={
+                  <PrivateRoute>
+                    <FinanceiroApp />
                   </PrivateRoute>
                 }
               />

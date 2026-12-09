@@ -184,6 +184,13 @@ export const getHistograms = async (projectId: string): Promise<HistogramItem[]>
     return snapshot.docs.map((d) => d.data() as HistogramItem);
   });
 
+/** Histogramas de todas as obras (aba Indicadores). */
+export const getAllHistograms = async (): Promise<HistogramItem[]> =>
+  withFirestoreError("carregar os histogramas", async () => {
+    const snapshot = await getDocs(collection(db, COLLECTIONS.HISTOGRAMS));
+    return snapshot.docs.map((d) => d.data() as HistogramItem);
+  });
+
 /**
  * Substitui o histograma de um projeto pelos itens informados.
  * Itens que existiam no banco e não estão mais na lista são apagados

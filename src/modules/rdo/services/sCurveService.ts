@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
 import { db } from './firebase';
 import { withFirestoreError } from './firestoreErrors';
 import { COLLECTIONS } from '../src/constants/firestoreCollections';
@@ -9,6 +9,13 @@ export const getSCurve = async (projectId: string): Promise<SCurveDoc | null> =>
   withFirestoreError('carregar a Curva S', async () => {
     const snap = await getDoc(doc(db, COLLECTIONS.S_CURVES, projectId));
     return snap.exists() ? (snap.data() as SCurveDoc) : null;
+  });
+
+/** Todas as Curvas S (aba Indicadores, consolidado das obras). */
+export const getAllSCurves = async (): Promise<SCurveDoc[]> =>
+  withFirestoreError('carregar as Curvas S', async () => {
+    const snap = await getDocs(collection(db, COLLECTIONS.S_CURVES));
+    return snap.docs.map(d => ({ ...(d.data() as SCurveDoc), projectId: (d.data() as SCurveDoc).projectId || d.id }));
   });
 
 export const saveSCurve = async (curve: SCurveDoc): Promise<SCurveDoc> => {

@@ -102,11 +102,18 @@ export interface UserProfileDoc {
 export interface UserFeatures {
     /** Auditoria de Ponto (Carol Clock In): CPF e localização das batidas. */
     clockinAudit?: boolean;
+    /** Módulo Financeiro (Visão Gerencial, Centros de Custo, Análise de Dados) — piloto. */
+    financeiroGerencial?: boolean;
 }
 
 // Helpers
 
 /** Auditoria de Ponto: só perfis com a liberação explícita (nem super admin entra sem ela). */
+/** Módulo Financeiro (lakehouse): super admin ou liberação individual. */
+export const canAccessFinanceiroGerencial = (
+    profile: Pick<UserProfileDoc, 'features' | 'isSuperAdmin'> | null | undefined
+): boolean => profile?.isSuperAdmin === true || profile?.features?.financeiroGerencial === true;
+
 export const canAccessClockinAudit = (profile: Pick<UserProfileDoc, 'features'> | null | undefined): boolean =>
     profile?.features?.clockinAudit === true;
 

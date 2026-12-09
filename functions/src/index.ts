@@ -551,4 +551,5 @@ export { hcFetchOvertime, hcFetchEmployees } from "./hcTotvs";
 export { aiGenerateContent } from "./aiGateway";
 export { finAutorizarCarga, finCarregarRazao } from "./financeiro";
 export { finCarregarPlanilha, finDefinirVigente } from "./financeiroPlanilhas";
+export { finConsulta, finLancamentos } from "./financeiroConsulta";
 export { obrasReceitaPlano } from "./obrasFinanceiro";

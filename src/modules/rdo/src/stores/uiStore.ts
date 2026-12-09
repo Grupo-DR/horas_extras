@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { Project, RdoModelId, Team } from '../../types';
 import type { ProjectTab } from '../constants/projectTabs';
 
-export type MainMenu = 'DASHBOARD' | 'PROJECTS' | 'CONTRACT_INTELLIGENCE' | 'PLANNING' | 'INSURANCE' | 'PARAMETERS';
+export type MainMenu = 'DASHBOARD' | 'INDICATORS' | 'PROJECTS' | 'CONTRACT_INTELLIGENCE' | 'PLANNING' | 'INSURANCE' | 'PARAMETERS';
 export type ViewState = 'PROJECT_LIST' | 'TEAMS_LIST' | 'RDO_LIST' | 'UPLOAD_ANALYSIS';
 export type { ProjectTab };
 

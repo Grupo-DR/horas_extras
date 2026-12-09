@@ -2,7 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowUpRight, Building2, CircleDollarSign, Database, FileText, LineChart, Shield, ShieldCheck, TrendingUp, Users } from 'lucide-react';
 import { useAuth } from '../../../contexts/AuthContext';
-import { canManageProfiles } from '../../modules/iam/types';
+import { canAccessFinanceiroGerencial, canManageProfiles } from '../../modules/iam/types';
 import { MarketTicker } from './MarketTicker';
 import { BRAND_NAVY, PortalTopBar } from './PortalTopBar';
 import { SectorEventsPanel } from './SectorEventsPanel';
@@ -36,6 +36,13 @@ const IAM_MODULE: ModuleTile = {
     description: 'Usuários, perfis de acesso e permissões.',
     path: '/admin/users',
     icon: Shield
+};
+
+const FIN_GERENCIAL_MODULE: ModuleTile = {
+    title: 'Financeiro · Gerencial',
+    description: 'Dashboard gerencial e DRE direto do Lakehouse BigQuery.',
+    path: '/financeiro',
+    icon: CircleDollarSign
 };
 
 const FIN_CARGAS_MODULE: ModuleTile = {
@@ -107,8 +114,10 @@ export const CentroInteligenciaView: React.FC = () => {
 
     const now = new Date();
     const today = now.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const canViewFinGerencial = canAccessFinanceiroGerencial(profile);
     const modules = [
         ...MODULES,
+        ...(canViewFinGerencial ? [FIN_GERENCIAL_MODULE] : []),
         ...(canManageProfiles(profile) ? [IAM_MODULE] : []),
         ...(profile?.isSuperAdmin ? [FIN_CARGAS_MODULE] : []),
     ];

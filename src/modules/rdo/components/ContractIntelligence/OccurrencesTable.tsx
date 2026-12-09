@@ -18,6 +18,17 @@ import {
   X,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  LabelList,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { OccurrenceFact } from '../../src/analytics/types/analyticsTypes';
 import { Team } from '../../types';
 import { useCanWriteRdo } from '../../hooks/useCanWriteRdo';
@@ -25,6 +36,7 @@ import { useParametersStore } from '../../src/stores/parametersStore';
 import { sortClassifications } from '../../utils/occurrenceClassifications';
 import {
   buildClassificationRanking,
+  buildDailyPressureByDate,
   CANONICAL_ELIGIBILITIES,
   CanonicalEligibility,
   ELIGIBILITY_META,
@@ -37,8 +49,10 @@ import {
   summarizeOccurrences,
   UNCLASSIFIED_LABEL,
 } from '../../utils/occurrenceAnalytics';
+import { isoToBrDate, toIsoDate } from '../../utils/priceTableVersioning';
 import { Badge, Button } from '../ui';
 import { ClassificationCombobox } from './ClassificationCombobox';
+import { DailyPressureMatrix } from './DailyPressureMatrix';
 
 interface OccurrencesTableProps {
   facts: OccurrenceFact[];
@@ -63,6 +77,52 @@ const fmtPct = (v: number) =>
 
 const TOP_CHART_LIMIT = 8;
 
+/** Encurta prefixo repetitivo e quebra o rótulo em até 3 linhas no eixo X para nenhuma barra ficar sem nome. */
+const wrapAxisLabel = (raw: string, maxCharsPerLine = 16, maxLines = 3): string[] => {
+  const cleaned = raw.replace(/^Atividade\s+paralisada\s*[-–]\s*/i, '').trim() || raw;
+  const words = cleaned.split(/\s+/);
+  const lines: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (candidate.length <= maxCharsPerLine) {
+      current = candidate;
+    } else {
+      if (current) lines.push(current);
+      if (lines.length === maxLines - 1) {
+        const rest = words.slice(words.indexOf(word)).join(' ');
+        current = rest.length > maxCharsPerLine ? `${rest.slice(0, maxCharsPerLine - 1)}…` : rest;
+        break;
+      }
+      current = word.length > maxCharsPerLine ? `${word.slice(0, maxCharsPerLine - 1)}…` : word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines.slice(0, maxLines);
+};
+
+const WrappedXAxisTick: React.FC<{ x?: number; y?: number; payload?: { value: string } }> = ({
+  x = 0,
+  y = 0,
+  payload,
+}) => {
+  const value = payload?.value ?? '';
+  const lines = wrapAxisLabel(value);
+  return (
+    <g transform={`translate(${x},${y + 20})`}>
+      <title>{value}</title>
+      <text x={0} y={0} textAnchor="middle" fill="#475569" fontSize={11}>
+        {lines.map((line, i) => (
+          <tspan key={i} x={0} dy={i === 0 ? 0 : 14}>
+            {line}
+          </tspan>
+        ))}
+      </text>
+    </g>
+  );
+};
+
 export function OccurrencesTable({
   facts,
   projectName,
@@ -79,13 +139,15 @@ export function OccurrencesTable({
   const [quickFilter, setQuickFilter] = useState<QuickFilter>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [teamFilter, setTeamFilter] = useState<string>('ALL');
+  const [selectedDateIso, setSelectedDateIso] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Gráfico
+  // Gráfico de 2 barras (Horas × Quantidade)
   const [hideUnclassifiedInChart, setHideUnclassifiedInChart] = useState(false);
+  const [chartSortBy, setChartSortBy] = useState<'hours' | 'count'>('hours');
   const [showAllChartRows, setShowAllChartRows] = useState(false);
 
-  // Ordenação
+  // Ordenação da tabela
   const [sortKey, setSortKey] = useState<OccurrenceSortKey>('date');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
@@ -116,7 +178,7 @@ export function OccurrencesTable({
     return map;
   }, [teams]);
 
-  // Limpa seleções de itens que deixaram de existir ao trocar de obra/período
+  // Limpa seleções inválidas ao trocar obra/período
   useEffect(() => {
     const valid = new Set(facts.map(occurrenceKey));
     setSelectedKeys(prev => {
@@ -126,13 +188,13 @@ export function OccurrencesTable({
     });
   }, [facts]);
 
-  // Resumo geral da obra (alimenta KPIs e contadores das pílulas)
+  // Resumo geral (KPIs + pílulas + faixa de responsabilidade)
   const overallSummary = useMemo(
     () => summarizeOccurrences(facts, classificationSet),
     [facts, classificationSet]
   );
 
-  // Categorias presentes nos dados (para o filtro por classificação)
+  // Categorias presentes nos dados
   const presentCategories = useMemo(() => {
     const set = new Set<string>();
     let hasUnclassified = false;
@@ -152,8 +214,8 @@ export function OccurrencesTable({
       .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
   }, [facts, teamNameById]);
 
-  // Fatos filtrados para a tabela
-  const filtered = useMemo(() => {
+  // Base para gráficos (respeita busca, turma e filtro rápido de responsabilidade)
+  const chartBaseFacts = useMemo(() => {
     const q = normalizeSearchText(searchQuery);
     return facts.filter(f => {
       const regCat = resolveRegisteredCategory(f.category, classificationSet);
@@ -161,12 +223,6 @@ export function OccurrencesTable({
 
       if (quickFilter === 'UNCLASSIFIED' && regCat !== '') return false;
       if (quickFilter !== 'ALL' && quickFilter !== 'UNCLASSIFIED' && elig !== quickFilter) return false;
-
-      if (categoryFilter === '__UNCLASSIFIED__' && regCat !== '') return false;
-      if (categoryFilter !== 'ALL' && categoryFilter !== '__UNCLASSIFIED__' && regCat !== categoryFilter) {
-        return false;
-      }
-
       if (teamFilter !== 'ALL' && f.teamId !== teamFilter) return false;
 
       if (q) {
@@ -174,52 +230,61 @@ export function OccurrencesTable({
         const haystack = normalizeSearchText(`${f.date} ${f.description} ${regCat || UNCLASSIFIED_LABEL} ${teamName} ${elig}`);
         if (!haystack.includes(q)) return false;
       }
-
       return true;
     });
-  }, [facts, quickFilter, categoryFilter, teamFilter, searchQuery, classificationSet, teamNameById]);
+  }, [facts, quickFilter, teamFilter, searchQuery, classificationSet, teamNameById]);
+
+  // Base para a Matriz de Pressão Diária (também respeita classificação selecionada no gráfico)
+  const matrixFacts = useMemo(() => {
+    if (categoryFilter === 'ALL') return chartBaseFacts;
+    return chartBaseFacts.filter(f => {
+      const regCat = resolveRegisteredCategory(f.category, classificationSet);
+      return categoryFilter === '__UNCLASSIFIED__' ? regCat === '' : regCat === categoryFilter;
+    });
+  }, [chartBaseFacts, categoryFilter, classificationSet]);
+
+  const dailyPressure = useMemo(
+    () => buildDailyPressureByDate(matrixFacts, classificationSet),
+    [matrixFacts, classificationSet]
+  );
+
+  // Ranking por tipo (para gráfico de 2 barras: Horas × Quantidade)
+  const ranking = useMemo(
+    () =>
+      buildClassificationRanking(chartBaseFacts, classificationSet, {
+        hideUnclassified: hideUnclassifiedInChart,
+        sortBy: chartSortBy,
+      }),
+    [chartBaseFacts, classificationSet, hideUnclassifiedInChart, chartSortBy]
+  );
+
+  const visibleRanking = showAllChartRows ? ranking : ranking.slice(0, TOP_CHART_LIMIT);
+
+  // Fatos filtrados para a tabela (inclui filtro de categoria e dia da matriz)
+  const filtered = useMemo(() => {
+    return matrixFacts.filter(f => {
+      if (selectedDateIso && toIsoDate(f.date) !== selectedDateIso) return false;
+      return true;
+    });
+  }, [matrixFacts, selectedDateIso]);
 
   const sorted = useMemo(
     () => sortOccurrenceFacts(filtered, sortKey, sortDir, classificationSet, teamNameById),
     [filtered, sortKey, sortDir, classificationSet, teamNameById]
   );
 
-  // Dados dos gráficos (respeitam busca e turma, mas mantêm visão geral das categorias para clique/cross-filter)
-  const chartBaseFacts = useMemo(() => {
-    const q = normalizeSearchText(searchQuery);
-    return facts.filter(f => {
-      if (teamFilter !== 'ALL' && f.teamId !== teamFilter) return false;
-      if (q) {
-        const regCat = resolveRegisteredCategory(f.category, classificationSet);
-        const teamName = teamNameById.get(f.teamId) ?? f.teamId;
-        const elig = normalizeEligibility(f.eligibility);
-        const haystack = normalizeSearchText(`${f.date} ${f.description} ${regCat || UNCLASSIFIED_LABEL} ${teamName} ${elig}`);
-        if (!haystack.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [facts, teamFilter, searchQuery, classificationSet, teamNameById]);
-
-  const chartSummary = useMemo(
-    () => summarizeOccurrences(chartBaseFacts, classificationSet),
-    [chartBaseFacts, classificationSet]
-  );
-
-  const ranking = useMemo(
-    () => buildClassificationRanking(chartBaseFacts, classificationSet, { hideUnclassified: hideUnclassifiedInChart }),
-    [chartBaseFacts, classificationSet, hideUnclassifiedInChart]
-  );
-
-  const visibleRanking = showAllChartRows ? ranking : ranking.slice(0, TOP_CHART_LIMIT);
-  const maxBarHours = ranking[0]?.totalHours || 1;
-
   const hasActiveFilters =
-    quickFilter !== 'ALL' || categoryFilter !== 'ALL' || teamFilter !== 'ALL' || searchQuery.trim() !== '';
+    quickFilter !== 'ALL' ||
+    categoryFilter !== 'ALL' ||
+    teamFilter !== 'ALL' ||
+    selectedDateIso !== null ||
+    searchQuery.trim() !== '';
 
   const clearAllFilters = () => {
     setQuickFilter('ALL');
     setCategoryFilter('ALL');
     setTeamFilter('ALL');
+    setSelectedDateIso(null);
     setSearchQuery('');
   };
 
@@ -312,6 +377,7 @@ export function OccurrencesTable({
       Classificação: r.name,
       Ocorrências: r.count,
       'Horas Totais (h)': r.totalHours,
+      'Média (h/ocorr.)': r.avgHours,
       '% das Horas': Number(r.pctHours.toFixed(1)),
       'Contratante (h)': r.contratanteHours,
       'Contratada (h)': r.contratadaHours,
@@ -319,9 +385,21 @@ export function OccurrencesTable({
       'Não classificado (h)': r.naoClassificadoHours,
     }));
 
+    const dailyRows = Array.from(buildDailyPressureByDate(sorted, classificationSet).byDate.values())
+      .sort((a, b) => a.iso.localeCompare(b.iso))
+      .map(d => ({
+        Data: d.brDate,
+        'Qtd. Impactos': d.count,
+        'Horas Impactadas (h)': d.hours,
+        'Contratante (h)': d.contratanteHours,
+        'Contratada (h)': d.contratadaHours,
+        'Força maior (h)': d.forcaMaiorHours,
+      }));
+
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detailed), 'Ocorrências');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Resumo por Classificação');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Resumo por Tipo');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(dailyRows), 'Pressão Diária');
     XLSX.writeFile(wb, `Ocorrencias_${(projectName || 'Projeto').replace(/[\\/:*?"<>|]/g, '_')}.xlsx`);
   };
 
@@ -339,7 +417,7 @@ export function OccurrencesTable({
   const forcaMaior = overallSummary.byEligibility['Força maior'];
 
   return (
-    <div className="space-y-5 text-slate-900">
+    <div className="space-y-4 text-slate-900">
       {/* Cabeçalho */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -364,7 +442,7 @@ export function OccurrencesTable({
         </Button>
       </div>
 
-      {/* KPIs Executivos (clicáveis para filtro rápido) */}
+      {/* KPIs Executivos */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {/* 1. Total + Progresso */}
         <button
@@ -485,30 +563,54 @@ export function OccurrencesTable({
         </button>
       </div>
 
-      {/* Painel Analítico em 2 Blocos */}
+      {/* Painel Analítico: Gráfico de 2 Barras (Horas × Qtd.) + Matriz de Pressão Diária */}
       {chartBaseFacts.length > 0 && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          {/* Esquerda (2/3): Ranking Horizontal Empilhado por Classificação */}
-          <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-5 lg:col-span-2">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+          {/* Esquerda (7 cols): Gráfico de 2 Barras por Tipo (Horas × Quantidade) */}
+          <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-5 xl:col-span-7">
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900">
-                  Impacto por Classificação de Ocorrência
+                  Impacto por Tipo · Horas × Quantidade
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Ordenado por horas impactadas · clique em uma classificação para filtrar a tabela
+                  Compare duração total (h) e frequência de paradas · clique para filtrar
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Ordenação por Horas ou Qtd */}
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-medium">
+                  <button
+                    type="button"
+                    onClick={() => setChartSortBy('hours')}
+                    className={`rounded-md px-2 py-1 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b1d4f]/30 ${
+                      chartSortBy === 'hours' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    Por Horas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChartSortBy('count')}
+                    className={`rounded-md px-2 py-1 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b1d4f]/30 ${
+                      chartSortBy === 'count' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    Por Qtd.
+                  </button>
+                </div>
+
                 {categoryFilter !== 'ALL' && (
                   <button
                     type="button"
                     onClick={() => setCategoryFilter('ALL')}
                     className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
                   >
-                    <X className="h-3 w-3" /> Limpar filtro
+                    <X className="h-3 w-3" /> Limpar
                   </button>
                 )}
+
                 {overallSummary.unclassifiedCount > 0 && (
                   <button
                     type="button"
@@ -520,112 +622,183 @@ export function OccurrencesTable({
                     }`}
                   >
                     {hideUnclassifiedInChart ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                    {hideUnclassifiedInChart ? 'Mostrar não classificadas' : 'Ocultar não classificadas'}
+                    {hideUnclassifiedInChart ? 'Mostrar não classif.' : 'Ocultar não classif.'}
                   </button>
                 )}
               </div>
             </div>
 
             {visibleRanking.length === 0 ? (
-              <div className="flex flex-1 flex-col items-center justify-center py-10 text-center text-xs text-slate-500">
+              <div className="flex flex-1 flex-col items-center justify-center py-12 text-center text-xs text-slate-500">
                 <AlertCircle className="mb-2 h-5 w-5 text-slate-400" />
-                Nenhuma ocorrência classificada ainda para exibir no ranking.
+                Nenhuma ocorrência classificada ainda para exibir no gráfico.
               </div>
             ) : (
-              <div className="space-y-2.5">
-                {visibleRanking.map(row => {
-                  const isSelected =
-                    (row.isUnclassified && categoryFilter === '__UNCLASSIFIED__') ||
-                    (!row.isUnclassified && categoryFilter === row.name);
-                  const totalWidthPct = maxBarHours > 0 ? Math.max((row.totalHours / maxBarHours) * 100, row.totalHours > 0 ? 2 : 0) : 0;
-
-                  const segPct = (h: number) => (row.totalHours > 0 ? (h / row.totalHours) * 100 : 0);
-
-                  return (
-                    <button
-                      key={row.name}
-                      type="button"
-                      onClick={() => toggleChartCategory(row.name, row.isUnclassified)}
-                      title={`Clique para filtrar por "${row.name}"\nContratante: ${fmtNum(row.contratanteHours)} h · Contratada: ${fmtNum(row.contratadaHours)} h · Força maior: ${fmtNum(row.forcaMaiorHours)} h · Não classificado: ${fmtNum(row.naoClassificadoHours)} h`}
-                      className={`group block w-full rounded-lg border p-2.5 text-left transition ${
-                        isSelected
-                          ? 'border-[#0b1d4f] bg-[#0b1d4f]/[0.03] ring-1 ring-[#0b1d4f]'
-                          : 'border-transparent hover:border-slate-200 hover:bg-slate-50/80'
-                      }`}
+              <div className="w-full overflow-x-auto">
+                <div style={{ minWidth: Math.max(460, visibleRanking.length * 104), height: 340 }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={visibleRanking}
+                      margin={{ top: 22, right: 12, left: 0, bottom: 16 }}
+                      barGap={4}
+                      barSize={30}
+                      barCategoryGap="28%"
                     >
-                      <div className="mb-1.5 flex items-baseline justify-between gap-3">
-                        <span
-                          className={`text-xs font-medium leading-snug ${
-                            row.isUnclassified ? 'italic text-amber-800' : 'text-slate-800'
-                          }`}
-                        >
-                          {row.name}
-                        </span>
-                        <span className="shrink-0 whitespace-nowrap text-xs tabular-nums">
-                          <strong className="font-semibold text-slate-900">{fmtNum(row.totalHours)} h</strong>
-                          <span className="ml-1.5 text-slate-500">
-                            ({fmtPct(row.pctHours)}) · {row.count} {row.count === 1 ? 'ocorr.' : 'ocorr.'}
-                          </span>
-                        </span>
-                      </div>
-
-                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className="flex h-full overflow-hidden rounded-full transition-all"
-                          style={{ width: `${totalWidthPct}%` }}
-                        >
-                          {row.contratanteHours > 0 && (
-                            <div
-                              style={{
-                                width: `${segPct(row.contratanteHours)}%`,
-                                backgroundColor: ELIGIBILITY_META['Contratante'].barColor,
-                              }}
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                      <XAxis
+                        dataKey="name"
+                        interval={0}
+                        tickLine={false}
+                        axisLine={{ stroke: '#cbd5e1' }}
+                        tick={<WrappedXAxisTick />}
+                        height={76}
+                      />
+                      <YAxis
+                        yAxisId="hours"
+                        orientation="left"
+                        stroke="#2563eb"
+                        fontSize={11}
+                        tickLine={false}
+                        axisLine={false}
+                        tickFormatter={v => `${v}h`}
+                        width={42}
+                      />
+                      <YAxis
+                        yAxisId="count"
+                        orientation="right"
+                        stroke="#0d9488"
+                        fontSize={11}
+                        tickLine={false}
+                        axisLine={false}
+                        allowDecimals={false}
+                        width={34}
+                      />
+                      <Tooltip
+                        cursor={{ fill: '#f1f5f9' }}
+                        content={({ active, payload }) => {
+                          if (!active || !payload?.length) return null;
+                          const row = payload[0]?.payload as (typeof visibleRanking)[number] | undefined;
+                          if (!row) return null;
+                          return (
+                            <div className="max-w-xs rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-lg">
+                              <p className="font-semibold text-slate-900">{row.name}</p>
+                              <div className="mt-2 space-y-1 tabular-nums">
+                                <div className="flex items-center justify-between gap-4">
+                                  <span className="flex items-center gap-1.5 text-slate-600">
+                                    <span className="h-2.5 w-2.5 rounded-xs bg-blue-600" />
+                                    Horas impactadas
+                                  </span>
+                                  <strong className="text-slate-900">
+                                    {fmtNum(row.totalHours)} h ({fmtPct(row.pctHours)})
+                                  </strong>
+                                </div>
+                                <div className="flex items-center justify-between gap-4">
+                                  <span className="flex items-center gap-1.5 text-slate-600">
+                                    <span className="h-2.5 w-2.5 rounded-xs bg-teal-600" />
+                                    Quantidade
+                                  </span>
+                                  <strong className="text-slate-900">
+                                    {row.count} {row.count === 1 ? 'impacto' : 'impactos'} ({fmtPct(row.pctCount)})
+                                  </strong>
+                                </div>
+                                <p className="pt-1 text-[11px] text-slate-500">
+                                  Média: <strong className="text-slate-700">{fmtNum(row.avgHours)} h</strong> / impacto
+                                </p>
+                              </div>
+                              <p className="mt-2 border-t border-slate-100 pt-1.5 text-[10px] text-slate-400">
+                                Clique na barra para filtrar a tabela e a matriz
+                              </p>
+                            </div>
+                          );
+                        }}
+                      />
+                      <Bar
+                        yAxisId="hours"
+                        dataKey="totalHours"
+                        name="Horas impactadas"
+                        fill="#2563eb"
+                        radius={[4, 4, 0, 0]}
+                        cursor="pointer"
+                        onClick={(_entry, index) => {
+                          const row = visibleRanking[index];
+                          if (row) toggleChartCategory(row.name, row.isUnclassified);
+                        }}
+                      >
+                        {visibleRanking.map(row => {
+                          const isSelected =
+                            categoryFilter === 'ALL' ||
+                            (row.isUnclassified && categoryFilter === '__UNCLASSIFIED__') ||
+                            (!row.isUnclassified && categoryFilter === row.name);
+                          return (
+                            <Cell
+                              key={row.name}
+                              fill="#2563eb"
+                              fillOpacity={isSelected ? 1 : 0.25}
                             />
-                          )}
-                          {row.contratadaHours > 0 && (
-                            <div
-                              style={{
-                                width: `${segPct(row.contratadaHours)}%`,
-                                backgroundColor: ELIGIBILITY_META['Contratada'].barColor,
-                              }}
+                          );
+                        })}
+                        <LabelList
+                          dataKey="totalHours"
+                          position="top"
+                          formatter={(val: unknown) => {
+                            const n = Number(val);
+                            return n > 0 ? `${fmtNum(n)}h` : '';
+                          }}
+                          style={{ fontSize: 10, fontWeight: 600, fill: '#1d4ed8' }}
+                        />
+                      </Bar>
+                      <Bar
+                        yAxisId="count"
+                        dataKey="count"
+                        name="Quantidade"
+                        fill="#0d9488"
+                        radius={[4, 4, 0, 0]}
+                        cursor="pointer"
+                        onClick={(_entry, index) => {
+                          const row = visibleRanking[index];
+                          if (row) toggleChartCategory(row.name, row.isUnclassified);
+                        }}
+                      >
+                        {visibleRanking.map(row => {
+                          const isSelected =
+                            categoryFilter === 'ALL' ||
+                            (row.isUnclassified && categoryFilter === '__UNCLASSIFIED__') ||
+                            (!row.isUnclassified && categoryFilter === row.name);
+                          return (
+                            <Cell
+                              key={row.name}
+                              fill="#0d9488"
+                              fillOpacity={isSelected ? 1 : 0.25}
                             />
-                          )}
-                          {row.forcaMaiorHours > 0 && (
-                            <div
-                              style={{
-                                width: `${segPct(row.forcaMaiorHours)}%`,
-                                backgroundColor: ELIGIBILITY_META['Força maior'].barColor,
-                              }}
-                            />
-                          )}
-                          {row.naoClassificadoHours > 0 && (
-                            <div
-                              style={{
-                                width: `${segPct(row.naoClassificadoHours)}%`,
-                                backgroundColor: ELIGIBILITY_META['Não Classificado'].barColor,
-                              }}
-                            />
-                          )}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
+                          );
+                        })}
+                        <LabelList
+                          dataKey="count"
+                          position="top"
+                          formatter={(val: unknown) => {
+                            const n = Number(val);
+                            return n > 0 ? `${n}` : '';
+                          }}
+                          style={{ fontSize: 10, fontWeight: 600, fill: '#0f766e' }}
+                        />
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
               </div>
             )}
 
-            {/* Mostrar mais + Legenda */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 text-[11px] text-slate-500">
-              <div className="flex flex-wrap items-center gap-3">
-                {CANONICAL_ELIGIBILITIES.map(elig => (
-                  <span key={elig} className="inline-flex items-center gap-1.5">
-                    <span
-                      className="h-2.5 w-2.5 rounded-xs"
-                      style={{ backgroundColor: ELIGIBILITY_META[elig].barColor }}
-                    />
-                    {ELIGIBILITY_META[elig].shortLabel}
-                  </span>
-                ))}
+            {/* Rodapé: legenda das 2 barras + ver todas */}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 text-[11px] text-slate-500">
+              <div className="flex flex-wrap items-center gap-4">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-xs bg-blue-600" />
+                  Horas impactadas (eixo esquerdo)
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-xs bg-teal-600" />
+                  Quantidade de impactos (eixo direito)
+                </span>
               </div>
               {ranking.length > TOP_CHART_LIMIT && (
                 <button
@@ -639,71 +812,14 @@ export function OccurrencesTable({
             </div>
           </div>
 
-          {/* Direita (1/3): Distribuição por Responsabilidade */}
-          <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-5">
-            <h3 className="text-sm font-semibold text-slate-900">Distribuição por Responsabilidade</h3>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Proporção das {fmtNum(chartSummary.totalHours)} h impactadas
-            </p>
-
-            {/* Barra proporcional consolidada */}
-            <div className="mt-4 flex h-3 w-full overflow-hidden rounded-full bg-slate-100">
-              {CANONICAL_ELIGIBILITIES.map(elig => {
-                const bucket = chartSummary.byEligibility[elig];
-                if (bucket.pctHours <= 0) return null;
-                return (
-                  <div
-                    key={elig}
-                    title={`${ELIGIBILITY_META[elig].shortLabel}: ${fmtNum(bucket.hours)} h (${fmtPct(bucket.pctHours)})`}
-                    style={{
-                      width: `${bucket.pctHours}%`,
-                      backgroundColor: ELIGIBILITY_META[elig].barColor,
-                    }}
-                  />
-                );
-              })}
-            </div>
-
-            {/* Lista interativa */}
-            <div className="mt-4 flex-1 space-y-2.5">
-              {CANONICAL_ELIGIBILITIES.map(elig => {
-                const bucket = chartSummary.byEligibility[elig];
-                const meta = ELIGIBILITY_META[elig];
-                const active = quickFilter === elig;
-                return (
-                  <button
-                    key={elig}
-                    type="button"
-                    onClick={() => toggleQuickFilter(elig)}
-                    className={`block w-full rounded-lg border p-2.5 text-left transition ${
-                      active
-                        ? 'border-[#0b1d4f] bg-[#0b1d4f]/[0.03] ring-1 ring-[#0b1d4f]'
-                        : 'border-slate-100 hover:border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="flex items-center gap-2 font-medium text-slate-800">
-                        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: meta.barColor }} />
-                        {meta.shortLabel}
-                      </span>
-                      <span className="font-semibold tabular-nums text-slate-900">
-                        {fmtNum(bucket.hours)} h
-                      </span>
-                    </div>
-                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                      <span>{bucket.count} ocorrência(s)</span>
-                      <span className="tabular-nums font-medium">{fmtPct(bucket.pctHours)}</span>
-                    </div>
-                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className="h-full rounded-full"
-                        style={{ width: `${bucket.pctHours}%`, backgroundColor: meta.barColor }}
-                      />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+          {/* Direita (5 cols): Matriz de Pressão Diária */}
+          <div className="xl:col-span-5">
+            <DailyPressureMatrix
+              byDate={dailyPressure.byDate}
+              availableMonths={dailyPressure.availableMonths}
+              selectedDateIso={selectedDateIso}
+              onSelectDateIso={setSelectedDateIso}
+            />
           </div>
         </div>
       )}
@@ -748,6 +864,16 @@ export function OccurrencesTable({
               </button>
             );
           })}
+
+          {selectedDateIso && (
+            <button
+              type="button"
+              onClick={() => setSelectedDateIso(null)}
+              className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-medium text-rose-700 hover:bg-rose-100"
+            >
+              Dia: {isoToBrDate(selectedDateIso)} <X className="h-3 w-3" />
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
