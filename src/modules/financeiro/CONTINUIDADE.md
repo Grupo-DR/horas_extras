@@ -25,7 +25,7 @@ Três frentes, pedidas em 24/11/2026:
 | Carga do razão do Protheus (Excel cru) | ✅ no ar (1.7.0/1.7.1). **Carregado em produção em 24/11:** 79.891 lançamentos, 01–11/2026 |
 | Carga de Budget, Forecast, Valores gerenciais e Dimensões (Excel) | ✅ no ar (1.8.0). **Nenhuma carga real feita ainda em produção** |
 | Versões de Budget/Forecast + versão vigente | ✅ no ar (1.8.0) |
-| Telas de digitação: medições de obra e previsões semanais | ⏳ próximo passo |
+| Telas de digitação: medições de obra e previsões semanais | ✅ aba Medições e Previsões (1.16.0) |
 | Camadas prata e ouro (SQL) | ⏳ não iniciado |
 | Relatórios como páginas do portal (portar `legacy/engine.js`) | ⏳ não iniciado |
 | Chat com IA sobre a camada ouro | ⏳ não iniciado |
@@ -112,6 +112,29 @@ vigente com um join em `plano_versoes` (`vigente = TRUE`).
   do mesmo tipo e ano.
 - Ao reenviar um Budget com o mesmo nome, a versão continua vigente se já era.
 
+### 4.5 Assistente IA (aba "Assistente IA")
+
+- Chat que responde perguntas sobre o Financeiro. Modelo: Gemini (`GEMINI_MODEL` e secret `GEMINI_API_KEY` do
+  `aiGateway.ts`). Acesso: o mesmo do módulo (super admin ou `features.financeiroGerencial`).
+- **A IA não escreve SQL.** Ela escolhe ferramentas e parâmetros, e o servidor executa:
+  - Sobre o motor das telas (`lib/assistenteFerramentas.ts`, copiado para as functions por `sync-shared`):
+    `buscar_centros_custo`, `buscar_contas` (com sinônimos, ex.: alimentação → LANCHES E REFEIÇÕES),
+    `resultado_dre`, `desvios_por_conta`, `ranking_centros_custo`.
+  - SQL fixo e parametrizado sobre razão + valores gerenciais (`functions/src/financeiroAssistente.ts`):
+    `fornecedores` (agrupa por `empresa_pessoa`, com as 3 contas de maior valor de cada um), `agrupar_gastos`
+    (totais por CC, conta, mês ou fornecedor) e `lancamentos`. Limite de 50 linhas e de 20 GB lidos.
+- Gráficos: a IA escreve um bloco ```` ```grafico ```` com JSON (pizza, barras, barras horizontais, linha). O servidor
+  confere cada valor contra os números das consultas daquela resposta (`lib/assistenteGrafico.ts`) e descarta o
+  gráfico se algum não bater; a tela desenha com recharts (`components/GraficoAssistente.tsx`).
+- A base em memória é a mesma de `finConsulta` (`montarPayloadFinanceiro`), relida a cada 10 min por instância.
+- No máximo 8 rodadas de ferramentas por pergunta; limite de 150 perguntas por dia por usuário
+  (`fin_assistente_uso`).
+- Conversas em Firestore `fin_assistente_conversas` (uid, titulo, mensagens com as consultas feitas). São lidas e
+  gravadas só pelas functions (admin SDK), sem regra nova.
+- Callables: `finAssistentePerguntar`, `finAssistenteConversas`, `finAssistenteConversa`, `finAssistenteExcluir`.
+- Para ensinar um termo novo da empresa: acrescentar à tabela `SINONIMOS` (contas) ou às regras do prompt
+  (`instrucoes` em `financeiroAssistente.ts`).
+
 ## 5. Validações feitas com os arquivos reais
 
 Os arquivos ficam em `projeto_financeiro/` na raiz do repo, que está no `.gitignore`. Nunca commitar dado financeiro.
@@ -155,15 +178,10 @@ na pasta da empresa no OneDrive, fora do repo.
 
 ## 7. Próximos passos (em ordem)
 
-1. **Telas de digitação** (decisão de 25/11: sem Excel):
-   - **Medições de obra:** hoje vêm de `Tabelas Medições.xlsm`, aba `Tbl_Medcao` (ANO, MES, CUSTO, AREA,
-     MEDICAO, GRUPO, CONTA, CC_TOTVS).
-   - **Previsões semanais dos engenheiros:** hoje vêm da aba `Tbl_Semanal` (ANO, MES, CUSTO, AREA, PROJECAO,
-     GRUPO, ETAPA, CONTA, MES_REFERENCIA, REF_ETAPA).
-   - A definir com o usuário: quem digita (engenheiro por obra? com recorte pelos CCs dele, como no Capital
-     Humano), se há aprovação, onde gravar (Firestore com espelho no BigQuery, como `fin_versoes`) e o que é
-     uma "etapa" da previsão semanal.
-   - O arquivo `.xlsm` com essas abas ainda não foi analisado.
+1. **Telas de digitação:** feitas (aba Medições e Previsões). Decisões de 17/12: digita quem já acessa o
+   Financeiro (super admin + liberação `financeiroGerencial`), sem recorte por CC nem aprovação; histórico
+   carregado uma vez da `Tabelas Medições.xlsm`; impostos da previsão calculados automaticamente (regra 6.2,
+   sem a exceção do CC 3.0.4.301). Falta usar as previsões nos relatórios (comparativo Semanal, última etapa).
 2. **Camada prata (`fin_prata`):** transcrever as regras da seção 4 do LAKEHOUSE.md em views SQL. Lembrar:
    - excluir históricos com "APURA"/"ZERAMENTO";
    - Valor = (Débito − Crédito) × −1;

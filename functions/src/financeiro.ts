@@ -57,6 +57,22 @@ export const assertSuperAdmin = async (uid: string): Promise<string> => {
     return String(profile.email ?? uid);
 };
 
+/** Módulo Financeiro (piloto): super admin ou liberação individual features.financeiroGerencial. */
+export const assertAcessoFinanceiro = async (uid: string) => {
+    const snap = await admin.firestore().collection("user_profiles").doc(uid).get();
+    const profile = snap.data();
+    if (!profile) {
+        throw new HttpsError("permission-denied", "Perfil de usuário não encontrado.");
+    }
+    // Piloto: só super admin e quem tem a liberação individual features.financeiroGerencial.
+    const isSuperAdmin = profile.isSuperAdmin === true;
+    const liberado = profile.features?.financeiroGerencial === true;
+    if (!isSuperAdmin && !liberado) {
+        throw new HttpsError("permission-denied", "Sem acesso ao módulo Financeiro.");
+    }
+    return { email: String(profile.email ?? uid), isSuperAdmin };
+};
+
 /** Cria o dataset da bronze e a tabela na primeira carga (idempotente). */
 export const garantirTabela = async (nome: string, schema: TableField[], opcoes: TableMetadata) => {
     const dataset = bigquery.dataset(DATASET_BRONZE);

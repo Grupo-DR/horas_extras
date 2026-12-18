@@ -31,7 +31,8 @@ Portal (páginas, chat) ◀──── finConsulta / finChat ◀─────
 |---|---|---|---|
 | Razão contábil TOTVS | `Razão Contábil.xlsx` (sheet1) | upload no portal | a cada fechamento / sob demanda |
 | Valores gerenciais | `Fato Medições Gerenciais.xlsx` (Fatos Fora Totvs) | upload | mensal |
-| Medições de obra | `Tabelas Medições.xlsm` (Tbl_Medcao) | upload | mensal |
+| Medições de obra | digitadas na aba Medições e Previsões (histórico carregado uma vez da `Tabelas Medições.xlsm`, Tbl_Medcao) | tela | mensal |
+| Previsões semanais | digitadas na aba Medições e Previsões (histórico da Tbl_Semanal) | tela | semanal |
 | Budget | `Fato Budget AAAA.xlsx` | upload | anual / revisões |
 | Forecast | `Fato Forecast AAAA.xlsx` | upload | revisões |
 | Dimensões | `Planilha Dimensão.xlsx` (Centro de Custo, Contas) | upload | quando mudar cadastro |
@@ -54,8 +55,8 @@ Toda tabela bronze tem as colunas de controle `_carga_id`, `_arquivo`, `_aba`, `
 |---|---|
 | `razao_totvs` | FILIAL, DATA_LANCAMENTO, CENTRO_CUSTO, CENTRO_CUSTO_MASC, CODIGO_CONTA, COD_CONTA_MASC, DESCRICAO_CONTA, HISTORICO, DEBITO, CREDITO + classificação PADRAO, CODIGO, EMPRESA_PESSOA, DESCRICAO, PEDIDO, OBSERVACAO, ATIVO (layout do Protheus, ver 3.1) |
 | `valores_gerenciais` | as mesmas do razão + PADRAO, CODIGO, EMPRESA_PESSOA, DESCRICAO, PEDIDO, OBSERVACAO, ATIVO |
-| `medicoes_obra` | ANO, MES, CUSTO, AREA, MEDICAO, GRUPO, CONTA, CC_TOTVS |
-| `previsao_semanal` | ANO, MES, CUSTO, AREA, PROJECAO, GRUPO, ETAPA, CONTA, MES_REFERENCIA, REF_ETAPA |
+| `medicoes_obra` | ano, mes, cc_dr, cc_totvs, area (Obras/Rental), conta (0.0.0.0.000001), medicao, origem (digitado/planilha), atualizado_em, atualizado_por. Chave: ano × mes × cc_dr |
+| `previsoes_semanais` | ano, mes, etapa (1–4 = quatro primeiras segundas do mês), ref_etapa, cc_dr, cc_totvs, area, grupo (00, 02…11; sem impostos e lacunas), grupo_nome, conta (representativa), valor (receita +, custos −), origem, atualizado_em, atualizado_por |
 | `budget`, `forecast` | MES, CC_DR, GRUPO, CONTA, DESCRICAO, TIPO, VALOR, CLASSE, ANO |
 | `dim_centro_custo` | CC_TOTVS, IDENTIFICACAO, CC_DR, TIPO_CC, STATUS, REGIONAL |
 | `dim_conta` | CONTA, DESCRICAO, GRUPO, TIPO_CONTA, TIPO_CONTA_2 |
@@ -155,5 +156,6 @@ O custo relevante será o do chat (Gemini, por pergunta).
 | Leitura de Budget/Forecast, Dimensões e Valores gerenciais | `lib/budgetForecast.ts`, `lib/dimensoes.ts`, `lib/valoresGerenciais.ts` (base comum em `lib/planilha.ts`) | 1.8.0 |
 | Carga das planilhas na bronze | Cloud Function `finCarregarPlanilha` (`fin-cargas/<tipo>/<carga>/`): `budget` e `forecast` substituem por `versao_id`; `dim_centro_custo` e `dim_conta` trocadas inteiras; `valores_gerenciais` substitui por competência | 1.8.0 |
 | Versões de Budget/Forecast | Firestore `fin_versoes` (fonte do catálogo) espelhado em `fin_bronze.plano_versoes`; Budget = ano + nome, Forecast = ano + tipo (3+9, 6+6 ou 9+3) + revisão automática; uma vigente por tipo e ano (`finDefinirVigente`) | 1.8.0 |
-| Medições de obra e previsões semanais dos engenheiros | Telas de digitação no portal (sem Excel) | próximo |
+| Medições de obra e previsões semanais dos engenheiros | Aba "Medições e Previsões" (`pages/DigitacaoPage.tsx`, regras em `lib/digitacao.ts`); Functions `finDigitacaoListar`, `finMedicoesSalvar`, `finPrevisaoSalvar` e `finDigitacaoImportar` (histórico da xlsm, só super admin). `finConsulta` calcula os impostos sobre as medições (regra 6.2) e os devolve no cenário 3 do fato, usado no modo Medição | 1.16.0 |
+| Leitura das previsões nos relatórios (Semanal: comparativo × última etapa) | — | próximo |
 | Prata e ouro (SQL) | — | próximo |

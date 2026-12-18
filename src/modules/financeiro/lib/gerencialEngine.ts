@@ -23,6 +23,10 @@ export interface FinConsultaMeta {
   temMedicao: boolean;
   anosDisponiveis: number[];
   geradoEm: string;
+  /** Meses (AAAAMM) com lançamentos no razão Totvs carregado. Fora deles, o Real de custos está incompleto. */
+  mesesRazao?: number[];
+  /** Meses (AAAAMM) com medições digitadas/importadas. */
+  mesesMedicao?: number[];
 }
 
 /** Formato colunar compacto devolvido pela Cloud Function `finConsulta`. */
@@ -38,7 +42,11 @@ export interface FinConsultaPayload {
     c: number[];
     k: number[];
     m: number[];
-    s: number[]; // 0 = Real, 1 = Budget, 2 = Forecast
+    /**
+     * 0 = Real, 1 = Budget, 2 = Forecast, 3 = impostos calculados sobre as medições (Real do modo
+     * Medição, regra 6.2; valores negativos como na contabilidade).
+     */
+    s: number[];
     v: number[];
   };
   meta: FinConsultaMeta;
@@ -265,6 +273,11 @@ interface ContaMeta {
   tc2: string | null;
 }
 
+/** Cenários no fato: Real, Budget, Forecast e impostos sobre medição; 4 tipos de conta × (soma, contagem). */
+const N_CENARIOS = 4;
+const CEN_IMPOSTOS_MEDICAO = 3;
+const T_LEN = N_CENARIOS * 8;
+
 const TCI: Record<string, number> = {
   Faturamento: 0,
   Impostos: 1,
@@ -401,6 +414,8 @@ export interface DashboardGerencialSnapshot {
   temStatusCc: boolean;
   /** Receita, impostos, custos diretos/indiretos e despesas da Sede (aba Análise de Dados). */
   estrutura: EstruturaCustos;
+  /** Demonstração do Resultado pelo plano de contas (aba Análise de Dados). */
+  dreContabil: DreContabil;
 }
 
 
@@ -457,6 +472,132 @@ export interface EstruturaCustos {
   ccsObras: string[];
   ccsSede: string[];
 }
+
+// ─── DRE contábil (aba Análise de Dados) ─────────────────────────────────────
+
+/**
+ * Linhas da Demonstração do Resultado (Lei 6.404/76, art. 187; CPC 26), pela natureza da conta no plano:
+ * 3.1/3.2 receita bruta · 3.3/3.4 deduções · 4 custo dos serviços prestados · 5.1 despesas operacionais.
+ * Depreciação e amortização saem de custos e despesas e ficam numa linha própria (EBITDA → EBIT).
+ */
+export type DreContabilLinhaKey =
+  | 'RB' | 'DED' | 'RL' | 'CSP' | 'LB' | 'DESP' | 'OUT' | 'EBITDA' | 'DA' | 'EBIT' | 'FIN' | 'LAIR' | 'IR' | 'LL'
+  | 'LAC' | 'EBITL';
+
+export interface DreContabilConta extends EstruturaValor {
+  conta: string;
+  desc: string | null;
+  /** Medições e impostos calculados sobre elas não têm lançamentos no razão. */
+  semLancamentos: boolean;
+}
+
+export interface DreContabilSub extends EstruturaValor {
+  label: string;
+  contas: DreContabilConta[];
+}
+
+export interface DreContabilLinha extends EstruturaValor {
+  key: DreContabilLinhaKey;
+  label: string;
+  subtotal: boolean;
+  subs: DreContabilSub[];
+}
+
+export interface DreContabil {
+  linhas: DreContabilLinha[];
+  /** Avisos de leitura (ex.: razão sem resultado financeiro e sem IR/CSLL). */
+  observacoes: string[];
+}
+
+/** Natureza do gasto pelo 4º nível do plano (4.1.2.01 → 01). */
+export const NATUREZA_GASTO: Record<string, string> = {
+  '01': 'Pessoal, encargos e benefícios',
+  '02': 'Locações',
+  '03': 'Combustíveis',
+  '04': 'Transporte',
+  '05': 'Alojamento e estadias',
+  '06': 'Materiais, insumos, ferramentas e EPIs',
+  '07': 'Veículos, máquinas e equipamentos',
+  '08': 'Informática e telecomunicações',
+  '09': 'Gerais e administrativas',
+};
+
+/** Contas de PIS/COFINS/ISS do plano (quando a descrição não diz o imposto). */
+const IMPOSTO_POR_CONTA: Record<string, string> = {
+  '3.4.1.01.000001': 'ISS', '3.4.1.01.000002': 'PIS', '3.4.1.01.000003': 'COFINS',
+  '3.4.1.02.000001': 'PIS', '3.4.1.02.000002': 'COFINS', '3.4.1.02.000003': 'PIS',
+  '3.4.1.02.000004': 'COFINS', '3.4.1.02.000007': 'ISS',
+};
+
+const RX_DA = /DEPRECIA|AMORTIZA|EXAUST/;
+const RX_IR = /IMPOSTO DE RENDA|\bIRPJ\b|\bCSLL\b|CONTRIBUICAO SOCIAL SOBRE (O )?LUCRO/;
+const RX_FIN_REC = /RENDIMENTO|RECEITAS? FINANCEIRA|JUROS (ATIVOS|RECEBIDOS)|DESCONTOS? OBTIDO|VARIACAO CAMBIAL ATIVA|VARIACAO MONETARIA ATIVA/;
+const RX_FIN = /JUROS|FINANCEIR|\bIOF\b|TARIFAS? BANC|DESPESAS? BANC|VARIACAO (CAMBIAL|MONETARIA)|DESCONTOS? CONCEDIDO|ENCARGOS FINANC/;
+
+const semAcento = (s: string | null | undefined) =>
+  (s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+
+/**
+ * Linha e sublinha da DRE para uma conta. null = fora da DRE (contas patrimoniais ou sem código).
+ * `tipoConta` é o Tipo Conta da dimensão ("Medição" identifica a conta de medições).
+ */
+export const classificarContaDre = (
+  conta: string,
+  desc: string | null,
+  grupo: string | null,
+  tipoConta: string | null
+): { linha: DreContabilLinhaKey; sub: string } | null => {
+  const c = (conta ?? '').trim();
+  const d = semAcento(desc);
+  // Lacunas: Budget/Forecast de negócios ainda não contratados. Ficam fora da comparação com o Real.
+  if (/LACUNA/.test(semAcento(c)) || /LACUNA/.test(semAcento(grupo))) {
+    const sub = tipoConta === 'Faturamento' ? 'Receitas' : tipoConta === 'Impostos' ? 'Deduções' : 'Custos e despesas';
+    return { linha: 'LAC', sub };
+  }
+  if (tipoConta === 'Medição' || c.startsWith('0.')) return { linha: 'RB', sub: 'Medições de obra' };
+  const nivel = c.split('.');
+  // A dimensão manda quando contradiz o plano (conta 3.x marcada como Despesa é custo).
+  if (nivel[0] === '3' && tipoConta === 'Despesa') nivel[0] = '4';
+  if (nivel[0] === '3') {
+    if (nivel[1] === '3' || nivel[1] === '4' || tipoConta === 'Impostos') {
+      const imposto =
+        /\bISS\b/.test(d) ? 'ISS' : /\bPIS\b/.test(d) ? 'PIS' : /COFINS/.test(d) ? 'COFINS' : IMPOSTO_POR_CONTA[c] ?? 'Outras deduções';
+      return { linha: 'DED', sub: imposto };
+    }
+    if (nivel[1] === '1' || nivel[1] === '2') {
+      return { linha: 'RB', sub: /LOCAC/.test(d) ? 'Locação de bens' : /CONSORCIO/.test(d) ? 'Consórcios' : 'Prestação de serviços' };
+    }
+    if (RX_FIN_REC.test(d) || RX_FIN.test(d)) return { linha: 'FIN', sub: 'Receitas financeiras' };
+    return { linha: 'OUT', sub: 'Outras receitas operacionais' };
+  }
+  if (nivel[0] === '4' || nivel[0] === '5') {
+    if (RX_IR.test(d)) return { linha: 'IR', sub: 'IRPJ e CSLL' };
+    const ehDa = RX_DA.test(d) || /^11\b/.test((grupo ?? '').trim());
+    if (ehDa) return { linha: 'DA', sub: nivel[0] === '4' ? 'Nos custos dos serviços' : 'Nas despesas operacionais' };
+    if (nivel[0] === '5' && nivel[1] !== '1') {
+      if (RX_FIN.test(d)) return { linha: 'FIN', sub: 'Despesas financeiras' };
+      return { linha: 'OUT', sub: 'Outras despesas operacionais' };
+    }
+    if (RX_FIN.test(d) && !/SEGURO/.test(d)) return { linha: 'FIN', sub: 'Despesas financeiras' };
+    const natureza = NATUREZA_GASTO[nivel[3] ?? ''] ?? 'Outros';
+    return { linha: nivel[0] === '4' ? 'CSP' : 'DESP', sub: natureza };
+  }
+  if (nivel[0] === '6' || nivel[0] === '7') {
+    if (RX_IR.test(d)) return { linha: 'IR', sub: 'IRPJ e CSLL' };
+    if (RX_FIN_REC.test(d)) return { linha: 'FIN', sub: 'Receitas financeiras' };
+    if (RX_FIN.test(d)) return { linha: 'FIN', sub: 'Despesas financeiras' };
+    return { linha: 'OUT', sub: 'Outras receitas e despesas' };
+  }
+  // Fora do plano de contas (ex.: Budget 2025 com o custo da obra numa linha única "CUSTOS - 3045.01"):
+  // vale o tipo da dimensão, para o valor não sumir da DRE.
+  if (tipoConta === 'Despesa') return { linha: 'CSP', sub: SUB_SEM_ABERTURA };
+  if (tipoConta === 'Faturamento') return { linha: 'RB', sub: 'Prestação de serviços' };
+  if (tipoConta === 'Impostos') return { linha: 'DED', sub: 'Outras deduções' };
+  return null;
+};
+
+/** Natureza dos custos orçados numa linha única, sem conta do plano. */
+export const SUB_SEM_ABERTURA = 'Custos orçados sem abertura por conta';
 
 /**
  * Direto ou indireto pela dimensão de contas (Tipo Conta 2). Sem a marcação, pelo número da conta:
@@ -567,8 +708,8 @@ export const computeDashboardGerencial = (
 
   // Receita real: Medição (tc=3) se modo 'medicao', Faturamento (tc=0) se modo 'faturamento'.
   const realRecTc = filters.receitaBase === 'medicao' ? 3 : 0;
-  // No modo Medição (Gerencial), impostos sobre medição têm sinal invertido (-1); no Razão já vêm negativos (1).
-  const realImpSign = filters.receitaBase === 'medicao' ? -1 : 1;
+  // Impostos reais: no modo Medição, os calculados sobre as medições (cenário 3); no Faturamento, os do razão.
+  const realImpCen = filters.receitaBase === 'medicao' ? CEN_IMPOSTOS_MEDICAO : 0;
 
   const aggregate = <KKey>(
     groupFn: (i: number, k: number, c: number) => KKey | null,
@@ -585,12 +726,14 @@ export const computeDashboardGerencial = (
       if (key === null) continue;
       let T = map.get(key);
       if (!T) {
-        T = new Float64Array(24);
+        T = new Float64Array(T_LEN);
         map.set(key, T);
       }
       const tc = TC[k];
       if (tc < 0) continue;
-      const offset = fa.s[i] * 8 + tc * 2;
+      const s = fa.s[i];
+      if (s < 0 || s >= N_CENARIOS) continue;
+      const offset = s * 8 + tc * 2;
       T[offset] += fa.v[i];
       T[offset + 1] += 1;
     }
@@ -599,11 +742,11 @@ export const computeDashboardGerencial = (
 
   const sumT = (list: (Float64Array | undefined | null)[]): Float64Array | null => {
     let any = false;
-    const out = new Float64Array(24);
+    const out = new Float64Array(T_LEN);
     for (const t of list) {
       if (!t) continue;
       any = true;
-      for (let j = 0; j < 24; j++) out[j] += t[j];
+      for (let j = 0; j < T_LEN; j++) out[j] += t[j];
     }
     return any ? out : null;
   };
@@ -619,9 +762,8 @@ export const computeDashboardGerencial = (
     const fImp = gVal(T, 2, 1);
     const fCus = gVal(T, 2, 2);
     const rRec = gVal(T, 0, realRecTc);
-    const rImp0 = gVal(T, 0, 1);
+    const rImp = gVal(T, realImpCen, 1);
     const rCus = gVal(T, 0, 2);
-    const rImp = isB(rImp0) ? null : rImp0 * realImpSign;
 
     const bTot = add(bRec, bImp, bCus);
     const fTot = add(fRec, fImp, fCus);
@@ -995,6 +1137,90 @@ export const computeDashboardGerencial = (
     if (!vazio) estruturaMensal.push(row);
   }
 
+  // ── 5. DRE contábil: todas as contas de resultado, pela natureza no plano ───
+  const porConta = new Map<number, Float64Array>(); // [Real, Budget, Forecast, Impostos s/ medição]
+  for (let i = 0; i < fN; i++) {
+    if (!ccOK[fc[i]] || !mOK(fa.m[i])) continue;
+    const s = fa.s[i];
+    if (s < 0 || s >= N_CENARIOS) continue;
+    const k = fa.k[i];
+    let arr = porConta.get(k);
+    if (!arr) { arr = new Float64Array(N_CENARIOS * 2); porConta.set(k, arr); }
+    arr[s * 2] += fa.v[i];
+    arr[s * 2 + 1] += 1;
+  }
+  const modoMedicao = filters.receitaBase === 'medicao';
+  const lado = (arr: Float64Array, s: number): number | null => (arr[s * 2 + 1] > 0 ? arr[s * 2] : null);
+  type Acc = { comp: number | null; real: number | null };
+  const linhasDre = new Map<DreContabilLinhaKey, Map<string, DreContabilConta[]>>();
+  for (const [k, arr] of porConta) {
+    const meta = K[k];
+    const cls = classificarContaDre(meta.conta, meta.desc, meta.grupo, meta.tc);
+    if (!cls) continue;
+    const ehMedicao = cls.sub === 'Medições de obra';
+    let real: number | null;
+    if (ehMedicao) real = modoMedicao ? lado(arr, 0) : null;
+    else if (modoMedicao && (cls.linha === 'RB' || cls.linha === 'DED')) real = cls.linha === 'DED' ? lado(arr, CEN_IMPOSTOS_MEDICAO) : null;
+    else real = lado(arr, 0);
+    const comp = lado(arr, tipo === 'Forecast' ? 2 : 1);
+    if (isB(comp) && isB(real)) continue;
+    const subs = linhasDre.get(cls.linha) ?? new Map<string, DreContabilConta[]>();
+    linhasDre.set(cls.linha, subs);
+    const lista = subs.get(cls.sub) ?? [];
+    subs.set(cls.sub, lista);
+    const descConta = meta.desc && meta.desc !== meta.conta ? meta.desc : null;
+    lista.push({ conta: meta.conta, desc: descConta, comp, real, semLancamentos: ehMedicao || (modoMedicao && cls.linha === 'DED') });
+  }
+  const somaAcc = (vs: Acc[]): Acc => ({ comp: add(...vs.map(v => v.comp)), real: add(...vs.map(v => v.real)) });
+  const linhaDre = (key: DreContabilLinhaKey, label: string): DreContabilLinha => {
+    const subs: DreContabilSub[] = Array.from(linhasDre.get(key) ?? [])
+      .map(([lbl, contas]) => ({ label: lbl, ...somaAcc(contas), contas: contas.sort((a, b) => cmpText(a.conta, b.conta)) }))
+      .sort((a, b) => Math.abs(z(b.real) || z(b.comp)) - Math.abs(z(a.real) || z(a.comp)));
+    return { key, label, subtotal: false, subs, ...somaAcc(subs) };
+  };
+  const subtotalDre = (key: DreContabilLinhaKey, label: string, partes: Acc[]): DreContabilLinha => ({
+    key, label, subtotal: true, subs: [], ...somaAcc(partes),
+  });
+  const dRB = linhaDre('RB', modoMedicao ? 'Receita operacional bruta (medições)' : 'Receita operacional bruta');
+  const dDED = linhaDre('DED', '(−) Deduções da receita bruta');
+  const dRL = subtotalDre('RL', '= Receita operacional líquida', [dRB, dDED]);
+  const dCSP = linhaDre('CSP', '(−) Custo dos serviços prestados');
+  const dLB = subtotalDre('LB', '= Lucro bruto', [dRL, dCSP]);
+  const dDESP = linhaDre('DESP', '(−) Despesas gerais e administrativas');
+  const dOUT = linhaDre('OUT', '(±) Outras receitas e despesas operacionais');
+  const dEBITDA = subtotalDre('EBITDA', '= EBITDA', [dLB, dDESP, dOUT]);
+  const dDA = linhaDre('DA', '(−) Depreciação e amortização');
+  const dEBIT = subtotalDre('EBIT', '= Resultado operacional (EBIT)', [dEBITDA, dDA]);
+  const dFIN = linhaDre('FIN', '(±) Resultado financeiro');
+  const dIR = linhaDre('IR', '(−) IRPJ e CSLL');
+  const linhasContabeis: DreContabilLinha[] = [dRB, dDED, dRL, dCSP, dLB, dDESP];
+  if (dOUT.subs.length > 0) linhasContabeis.push(dOUT);
+  linhasContabeis.push(dEBITDA, dDA, dEBIT);
+  const observacoes: string[] = [];
+  if (dFIN.subs.length > 0 || dIR.subs.length > 0) {
+    const dLAIR = subtotalDre('LAIR', '= Resultado antes do IRPJ e CSLL', [dEBIT, dFIN]);
+    linhasContabeis.push(dFIN, dLAIR, dIR, subtotalDre('LL', '= Resultado líquido do período', [dLAIR, dIR]));
+  } else {
+    observacoes.push(
+      'O razão carregado não traz contas de resultado financeiro (juros, rendimentos, tarifas bancárias) nem de IRPJ/CSLL: a demonstração termina no resultado operacional (EBIT).'
+    );
+  }
+  if (dCSP.subs.some(sb => sb.label === SUB_SEM_ABERTURA)) {
+    observacoes.push(
+      `Parte do ${tipo} traz o custo da obra numa linha única, sem conta do plano (ex.: "CUSTOS - 3045.01" no Budget 2025). Esse valor entra no custo dos serviços como "${SUB_SEM_ABERTURA}": a comparação por natureza e por conta fica incompleta nesses CCs, mas o total está certo.`
+    );
+  }
+  const dLAC = linhaDre('LAC', '(±) Lacunas do orçamento (negócios ainda não contratados)');
+  if (dLAC.subs.length > 0) {
+    linhasContabeis.push(dLAC, subtotalDre('EBITL', '= Resultado operacional com as lacunas', [dEBIT, dLAC]));
+    observacoes.push(
+      `As lacunas do ${tipo} (receitas e custos de obras ainda não contratadas) ficam fora das linhas comparadas com o Real, como no BI, e aparecem somadas no fim.`
+    );
+  }
+  if (modoMedicao) {
+    observacoes.push('Receita pelas medições de obra e deduções calculadas sobre elas (regra 6.2), como no BI Gerencial. Para a DRE contábil pura, troque para Faturamento.');
+  }
+
   const ccsObras: string[] = [];
   const ccsSede: string[] = [];
   for (let i = 0; i < NCC; i++) {
@@ -1024,5 +1250,6 @@ export const computeDashboardGerencial = (
     },
     temStatusCc: temStatus,
     estrutura: { linhas: estruturaLinhas, mensal: estruturaMensal, ccsObras, ccsSede },
+    dreContabil: { linhas: linhasContabeis, observacoes },
   };
 };

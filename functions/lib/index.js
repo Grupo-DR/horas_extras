@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.obrasReceitaPlano = exports.finLancamentos = exports.finConsulta = exports.finDefinirVigente = exports.finCarregarPlanilha = exports.finCarregarRazao = exports.finAutorizarCarga = exports.aiGenerateContent = exports.hcFetchEmployees = exports.hcFetchOvertime = exports.auditSSMAEvidenceWrite = exports.auditSSMAMonthlyTargetWrite = exports.auditSSMAInspectionEventUpdate = exports.auditSSMAInspectionEventCreate = exports.adminBackfillUserDirectory = exports.syncUserDirectory = exports.adminBackfillUserProfiles = exports.adminRevokeSessions = exports.adminGeneratePasswordResetLink = exports.adminDeleteUser = exports.adminEnableUser = exports.adminDisableUser = exports.adminCreateUserInvite = exports.ssmaCreateForemanAccount = void 0;
+exports.obrasReceitaPlano = exports.finAssistenteExcluir = exports.finAssistenteConversa = exports.finAssistenteConversas = exports.finAssistentePerguntar = exports.finDigitacaoImportar = exports.finPrevisaoSalvar = exports.finMedicoesSalvar = exports.finDigitacaoListar = exports.finLancamentos = exports.finConsulta = exports.finDefinirVigente = exports.finCarregarPlanilha = exports.finCarregarRazao = exports.finAutorizarCarga = exports.aiGenerateContent = exports.hcFetchEmployees = exports.hcFetchOvertime = exports.auditSSMAEvidenceWrite = exports.auditSSMAMonthlyTargetWrite = exports.auditSSMAInspectionEventUpdate = exports.auditSSMAInspectionEventCreate = exports.adminBackfillUserDirectory = exports.syncUserDirectory = exports.adminBackfillUserProfiles = exports.adminRevokeSessions = exports.adminGeneratePasswordResetLink = exports.adminDeleteUser = exports.adminEnableUser = exports.adminDisableUser = exports.adminCreateUserInvite = exports.ssmaCreateForemanAccount = void 0;
 const functions = require("firebase-functions");
 const admin = require("firebase-admin");
 admin.initializeApp();
@@ -483,6 +483,16 @@ Object.defineProperty(exports, "finDefinirVigente", { enumerable: true, get: fun
 var financeiroConsulta_1 = require("./financeiroConsulta");
 Object.defineProperty(exports, "finConsulta", { enumerable: true, get: function () { return financeiroConsulta_1.finConsulta; } });
 Object.defineProperty(exports, "finLancamentos", { enumerable: true, get: function () { return financeiroConsulta_1.finLancamentos; } });
+var financeiroDigitacao_1 = require("./financeiroDigitacao");
+Object.defineProperty(exports, "finDigitacaoListar", { enumerable: true, get: function () { return financeiroDigitacao_1.finDigitacaoListar; } });
+Object.defineProperty(exports, "finMedicoesSalvar", { enumerable: true, get: function () { return financeiroDigitacao_1.finMedicoesSalvar; } });
+Object.defineProperty(exports, "finPrevisaoSalvar", { enumerable: true, get: function () { return financeiroDigitacao_1.finPrevisaoSalvar; } });
+Object.defineProperty(exports, "finDigitacaoImportar", { enumerable: true, get: function () { return financeiroDigitacao_1.finDigitacaoImportar; } });
+var financeiroAssistente_1 = require("./financeiroAssistente");
+Object.defineProperty(exports, "finAssistentePerguntar", { enumerable: true, get: function () { return financeiroAssistente_1.finAssistentePerguntar; } });
+Object.defineProperty(exports, "finAssistenteConversas", { enumerable: true, get: function () { return financeiroAssistente_1.finAssistenteConversas; } });
+Object.defineProperty(exports, "finAssistenteConversa", { enumerable: true, get: function () { return financeiroAssistente_1.finAssistenteConversa; } });
+Object.defineProperty(exports, "finAssistenteExcluir", { enumerable: true, get: function () { return financeiroAssistente_1.finAssistenteExcluir; } });
 var obrasFinanceiro_1 = require("./obrasFinanceiro");
 Object.defineProperty(exports, "obrasReceitaPlano", { enumerable: true, get: function () { return obrasFinanceiro_1.obrasReceitaPlano; } });
 //# sourceMappingURL=index.js.map

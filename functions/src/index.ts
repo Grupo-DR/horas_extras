@@ -552,4 +552,6 @@ export { aiGenerateContent } from "./aiGateway";
 export { finAutorizarCarga, finCarregarRazao } from "./financeiro";
 export { finCarregarPlanilha, finDefinirVigente } from "./financeiroPlanilhas";
 export { finConsulta, finLancamentos } from "./financeiroConsulta";
+export { finDigitacaoListar, finMedicoesSalvar, finPrevisaoSalvar, finDigitacaoImportar } from "./financeiroDigitacao";
+export { finAssistentePerguntar, finAssistenteConversas, finAssistenteConversa, finAssistenteExcluir } from "./financeiroAssistente";
 export { obrasReceitaPlano } from "./obrasFinanceiro";

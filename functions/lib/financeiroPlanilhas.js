@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.finDefinirVigente = exports.finCarregarPlanilha = void 0;
+exports.finDefinirVigente = exports.finCarregarPlanilha = exports.carregarNaBronze = void 0;
 /**
  * Lakehouse financeiro — carga das planilhas de Budget, Forecast, Dimensões e Valores gerenciais.
  *
@@ -139,6 +139,7 @@ const carregarNaBronze = async (o) => {
         await fs.promises.unlink(arquivo).catch(() => undefined);
     }
 };
+exports.carregarNaBronze = carregarNaBronze;
 const lerAbas = (buffer) => {
     const wb = XLSX.read(buffer, { type: "buffer", dense: true });
     return Object.fromEntries(wb.SheetNames.map(n => [n, XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: null, blankrows: true })]));
@@ -183,7 +184,7 @@ const marcarVigente = async (versaoId, tipo, ano) => {
 /** Espelha o catálogo no BigQuery (tabela pequena, trocada inteira) para as views prata/ouro. */
 const sincronizarVersoesBq = async (cargaId) => {
     const todas = (await colVersoes().get()).docs.map(d => d.data());
-    await carregarNaBronze({
+    await (0, exports.carregarNaBronze)({
         tabela: "plano_versoes",
         schema: SCHEMA_VERSOES,
         cargaId: `versoes_${cargaId}`,
@@ -211,7 +212,7 @@ const carregarPlano = async (tipo, abas, m, dados) => {
         throw new https_1.HttpsError("invalid-argument", e.message);
     }
     const { versaoId, nome, tipoForecast, revisao } = await identificarVersao(tipo, leitura.ano, dados);
-    await carregarNaBronze({
+    await (0, exports.carregarNaBronze)({
         tabela: tipo,
         schema: SCHEMA_PLANO,
         cargaId: m.cargaId,
@@ -256,7 +257,7 @@ const carregarDimensoes = async (abas, m) => {
     catch (e) {
         throw new https_1.HttpsError("invalid-argument", e.message);
     }
-    await carregarNaBronze({
+    await (0, exports.carregarNaBronze)({
         tabela: "dim_centro_custo", schema: SCHEMA_CC, cargaId: m.cargaId, substituir: null,
         criar: { description: "Dimensão de centros de custo (Planilha Dimensão)." },
         linhas: leitura.centros.map(c => ({
@@ -264,7 +265,7 @@ const carregarDimensoes = async (abas, m) => {
             tipo_cc: c.tipoCc, status: c.status, regional: c.regional,
         })),
     });
-    await carregarNaBronze({
+    await (0, exports.carregarNaBronze)({
         tabela: "dim_conta", schema: SCHEMA_CONTA, cargaId: m.cargaId, substituir: null,
         criar: { description: "Dimensão de contas (Planilha Dimensão). Tipo Conta define as medidas." },
         linhas: leitura.contas.map(c => ({
@@ -289,7 +290,7 @@ const carregarGerenciais = async (abas, m) => {
     catch (e) {
         throw new https_1.HttpsError("invalid-argument", e.message);
     }
-    await carregarNaBronze({
+    await (0, exports.carregarNaBronze)({
         tabela: "valores_gerenciais", schema: SCHEMA_GERENCIAIS, cargaId: m.cargaId,
         criar: {
             timePartitioning: { type: "MONTH", field: "data" },

@@ -4,6 +4,39 @@ Todas as mudanças relevantes do DR Nexus, da mais nova para a mais antiga.
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões em [SemVer](https://semver.org/lang/pt-BR/). Regra completa: README, seção "Versionamento".
 
+## [1.16.0] - 2026-12-18
+
+### Adicionado
+- **Financeiro · Assistente IA** (aba nova, mesmo acesso do módulo): chat que responde perguntas sobre resultado,
+  desvios, centros de custo, contas e fornecedores consultando o lakehouse (Cloud Functions
+  `finAssistentePerguntar`, `finAssistenteConversas`, `finAssistenteConversa`, `finAssistenteExcluir`; Gemini).
+  - A IA não escreve SQL: escolhe entre consultas prontas — DRE, desvios por conta, ranking de CCs, busca de CC e de
+    conta (com sinônimos), fornecedores (com as 3 principais contas), totais agrupados por CC/conta/mês/fornecedor
+    (com mês a mês) e lançamentos. As consultas de resultado usam o mesmo motor das telas.
+  - Comparações com o previsto param no último mês fechado; análise de vários anos (obra inteira) por ano e
+    acumulada; aviso quando o período não tem o razão Totvs carregado.
+  - **Gráficos** (pizza, barras, barras horizontais e linha) desenhados na conversa; cada valor é conferido contra
+    os números das consultas antes de aparecer.
+  - Conversas salvas por usuário, "Como cheguei aqui" com as consultas feitas e limite de 150 perguntas por dia.
+- **Financeiro · Medições e Previsões** (aba nova, piloto): digitação das **medições** por CC × mês e da
+  **previsão semanal** por grupo contábil (4 etapas por mês), com impostos calculados (regra 6.2) e referências de
+  Budget, Forecast e Real; importação única do histórico de "Tabelas Medições.xlsm" (super admin). Cloud Functions
+  `finDigitacaoListar`, `finMedicoesSalvar`, `finPrevisaoSalvar` e `finDigitacaoImportar`.
+- **Análise de Dados · DRE pelo plano de contas**: receita bruta → deduções → receita líquida → custo dos serviços
+  → lucro bruto → despesas → EBITDA → depreciação → EBIT, aberta por natureza e conta, com lacunas do orçamento à
+  parte e observações de leitura.
+
+### Alterado
+- Base Medição: impostos sobre as medições calculados (cenário próprio no motor); as telas passam para o modo
+  Medição quando há medições carregadas.
+- Visão Gerencial: tabela da Evolução Mensal com valores completos (centavos).
+- Análise de Dados: removido o gráfico mensal (mantida a estrutura do resultado).
+- `finConsulta` traz a descrição das contas do razão e os meses cobertos pelo razão e pelas medições.
+
+### Corrigido
+- DRE pelo plano de contas: custo orçado numa linha única fora do plano (ex.: "CUSTOS - 3045.01" e
+  "CUSTOS - 3043.01" no Budget/Forecast 2025) era descartado; agora entra no custo dos serviços.
+
 ## [1.15.0] - 2026-12-08
 
 ### Adicionado

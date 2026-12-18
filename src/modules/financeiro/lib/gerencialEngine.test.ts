@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   analiseVertical,
+  classificarContaDre,
   classificarDiretoIndireto,
   computeDashboardGerencial,
   FinConsultaPayload,
@@ -25,7 +26,7 @@ const samplePayload = (): FinConsultaPayload => ({
     // Jan/2026 (202601) Regional 01:
     // Budget: Rec +1000, Imp -100, Cus -700 => Tot +200, ML = 200 / 900 = 22.22%
     // Real (Razão): Rec +1100, Imp -110, Cus -750 => Tot +240, ML = 240 / 990 = 24.24%
-    // Real (Medição): Med +1200 (com sinal imp -1 no modo medicao => rImp = +110 se negativo no banco, aqui simulamos realImp=-110)
+    // Real (Medição): Med +1200 (os impostos do modo Medição vêm no cenário 3; ver teste próprio)
     // Regional 02 Budget: Rec +500, Cus -400
     // CC 9999 (excluído): Cus -9999 (não deve somar!)
     c: [0, 0, 0, 0, 0, 0, 0, 1, 1, 2],
@@ -107,6 +108,21 @@ describe('gerencialEngine', () => {
     expect(dr.comp).toBe(1000);
     expect(dr.atingimento).toBeCloseTo(1.2, 5);
     expect(res.dre.kpiLabel).toBe('Receita Bruta / Medição');
+  });
+
+  it('modo Medição usa os impostos calculados sobre as medições (cenário 3); modo Faturamento, os do razão', () => {
+    const p = samplePayload();
+    // Impostos sobre a medição de 1200 em Jan, Regional 01: -97,36 (8,113%)
+    p.fato.c.push(0); p.fato.k.push(1); p.fato.m.push(202601); p.fato.s.push(3); p.fato.v.push(-97.36);
+    const base = { indicador: 'Margem Bruta' as const, tipo: 'Budget' as const, tipoCC: [], regional: ['Regional 01'], anos: [2026], meses: [1] };
+    const med = computeDashboardGerencial(p, { ...base, receitaBase: 'medicao' });
+    expect(med.cards.find(c => c.key === 'MARGEM')!.real).toBeCloseTo((1200 - 97.36 - 750) / (1200 - 97.36), 6);
+    const imp = med.dre.groups.find(g => g.grupo === '01. IMPOSTOS')!;
+    expect(imp.cells[3].real).toBeCloseTo(-97.36, 6);
+    expect(imp.cells[3].comp).toBe(-100);
+    const fat = computeDashboardGerencial(p, { ...base, receitaBase: 'faturamento' });
+    expect(fat.cards.find(c => c.key === 'MARGEM')!.real).toBeCloseTo(240 / 990, 6);
+    expect(fat.dre.groups.find(g => g.grupo === '01. IMPOSTOS')!.cells[3].real).toBe(-110);
   });
 
   it('inverts status colors for Custos/Despesas (spending over budget is red, under 90% is blue)', () => {
@@ -297,5 +313,63 @@ describe('estrutura de custos (Análise de Dados)', () => {
     expect(estrutura.ccsSede).toEqual(['3.0.0.100']);
     expect(estrutura.mensal.map(m => m.month)).toEqual([1, 2]);
     expect(estrutura.mensal[0].ADM.real).toBe(-20);
+  });
+});
+
+describe('DRE contábil: conta fora do plano', () => {
+  it('custo orçado numa linha única entra no custo dos serviços', () => {
+    expect(classificarContaDre('CUSTOS - 3045.01', 'CUSTOS - 3045.01', 'CUSTOS - 3045.01', 'Despesa')).toEqual({
+      linha: 'CSP',
+      sub: 'Custos orçados sem abertura por conta',
+    });
+    expect(classificarContaDre('XYZ', null, null, null)).toBeNull();
+  });
+});
+
+describe('DRE contábil', () => {
+  it('classifica pelo plano de contas, com depreciação à parte', () => {
+    expect(classificarContaDre('3.1.1.01.000001', 'RECEITA BRUTA', '00. RECEITA BRUTA', 'Faturamento')).toEqual({ linha: 'RB', sub: 'Prestação de serviços' });
+    expect(classificarContaDre('3.1.1.02.000002', 'RECEITA BRUTA - LOCACOES - TERCEIROS', null, null)).toEqual({ linha: 'RB', sub: 'Locação de bens' });
+    expect(classificarContaDre('3.4.1.01.000001', '(-) ISS', '01. IMPOSTOS', 'Impostos')).toEqual({ linha: 'DED', sub: 'ISS' });
+    expect(classificarContaDre('3.4.1.02.000004', 'COFINS', null, null)).toEqual({ linha: 'DED', sub: 'COFINS' });
+    expect(classificarContaDre('3.4.1.02.000003', '3.4.1.02.000003', null, null)).toEqual({ linha: 'DED', sub: 'PIS' });
+    expect(classificarContaDre('4.1.2.01.000001', 'SALARIOS', null, 'Despesa')).toEqual({ linha: 'CSP', sub: 'Pessoal, encargos e benefícios' });
+    expect(classificarContaDre('4.1.2.09.000016', 'DEPRECIACAO/AMORTIZACAO', null, 'Despesa')).toEqual({ linha: 'DA', sub: 'Nos custos dos serviços' });
+    expect(classificarContaDre('5.1.1.08.000001', 'TELEFONIA', null, 'Despesa')).toEqual({ linha: 'DESP', sub: 'Informática e telecomunicações' });
+    expect(classificarContaDre('5.1.1.09.000016', 'DEPRECIACAO/AMORTIZACAO', null, 'Despesa')).toEqual({ linha: 'DA', sub: 'Nas despesas operacionais' });
+    expect(classificarContaDre('5.2.1.01.000001', 'JUROS PASSIVOS', null, null)).toEqual({ linha: 'FIN', sub: 'Despesas financeiras' });
+    expect(classificarContaDre('5.3.1.01.000001', 'IMPOSTO DE RENDA PJ', null, null)).toEqual({ linha: 'IR', sub: 'IRPJ e CSLL' });
+    expect(classificarContaDre('0.0.0.0.000001', 'Medições', '0. MEDIÇÃO', 'Medição')).toEqual({ linha: 'RB', sub: 'Medições de obra' });
+    expect(classificarContaDre('1.1.1.01.000001', 'CAIXA', null, null)).toBeNull();
+    expect(classificarContaDre('4.1.1.01.LACUNA 3018', '4.1.1.01.LACUNA', 'LACUNA 3018', 'Despesa')).toEqual({ linha: 'LAC', sub: 'Custos e despesas' });
+    expect(classificarContaDre('LACUNAS 1ª R', 'LACUNAS 1ª R', 'RECEITA - LACUNAS', 'Faturamento')).toEqual({ linha: 'LAC', sub: 'Receitas' });
+  });
+
+  it('monta receita líquida, lucro bruto, EBITDA e EBIT nos dois modos de receita', () => {
+    const p = samplePayload();
+    p.conta.push(
+      ['5.1.1.09.000016', 'DEPRECIACAO/AMORTIZACAO', '11. DEPRECIAÇÃO/AMORTIZAÇÃO', 'Despesa', 'Indireto'],
+      ['5.1.1.01.000001', 'SALARIOS', '02. MÃO DE OBRA', 'Despesa', 'Indireto'],
+    );
+    // Jan, Regional 01, Real: depreciação -50, pessoal administrativo -30; impostos s/ medição -97
+    p.fato.c.push(0, 0, 0); p.fato.k.push(4, 5, 1); p.fato.m.push(202601, 202601, 202601);
+    p.fato.s.push(0, 0, 3); p.fato.v.push(-50, -30, -97);
+    const base = { indicador: 'Margem Bruta' as const, tipo: 'Budget' as const, tipoCC: [], regional: ['Regional 01'], anos: [2026], meses: [1] };
+    const linha = (r: ReturnType<typeof computeDashboardGerencial>, key: string) => r.dreContabil.linhas.find(l => l.key === key)!;
+
+    const fat = computeDashboardGerencial(p, { ...base, receitaBase: 'faturamento' });
+    expect(linha(fat, 'RB').real).toBe(1100);
+    expect(linha(fat, 'DED').real).toBe(-110);
+    expect(linha(fat, 'RL').real).toBe(990);
+    expect(linha(fat, 'CSP').real).toBe(-750); // conta 3.2.1 marcada como Despesa na dimensão: custo
+    expect(linha(fat, 'DESP').real).toBe(-30);
+    expect(linha(fat, 'DA').real).toBe(-50);
+    expect(linha(fat, 'EBIT').real).toBe(990 - 750 - 30 - 50);
+    expect(fat.dreContabil.observacoes[0]).toContain('resultado financeiro');
+
+    const med = computeDashboardGerencial(p, { ...base, receitaBase: 'medicao' });
+    expect(linha(med, 'RB').real).toBe(1200);
+    expect(linha(med, 'DED').real).toBe(-97);
+    expect(linha(med, 'RB').comp).toBe(1000);
   });
 });

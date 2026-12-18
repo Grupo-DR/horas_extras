@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { Filter, RotateCcw } from 'lucide-react';
 import {
   COMPARATIVOS_GERENCIAIS,
@@ -20,9 +20,13 @@ export const useFiltrosGerenciais = (payload: FinConsultaPayload, extra: Partial
   const [regional, setRegional] = useState<string[]>([]);
   const [receitaBase, setReceitaBase] = useState<ReceitaBaseMode>(payload.meta.temMedicao ? 'medicao' : 'faturamento');
 
+  // Quando as medições chegam (ou somem) com a base atualizada, o padrão acompanha: Medição se houver.
+  const tinhaMedicao = useRef(payload.meta.temMedicao);
   useEffect(() => {
-    if (!payload.meta.temMedicao && receitaBase === 'medicao') setReceitaBase('faturamento');
-  }, [payload.meta.temMedicao, receitaBase]);
+    if (payload.meta.temMedicao === tinhaMedicao.current) return;
+    tinhaMedicao.current = payload.meta.temMedicao;
+    setReceitaBase(payload.meta.temMedicao ? 'medicao' : 'faturamento');
+  }, [payload.meta.temMedicao]);
 
   const extraKey = JSON.stringify(extra);
   const filters: GerencialFilters = useMemo(

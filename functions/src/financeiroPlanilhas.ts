@@ -119,7 +119,7 @@ const num = (v: number) => v.toFixed(6);
  * Grava as linhas na bronze por load job (arquivo NDJSON temporário). `substituir` recebe o nome da
  * tabela temporária e devolve a condição do DELETE (alias t = destino); null = troca a tabela inteira.
  */
-const carregarNaBronze = async (o: {
+export const carregarNaBronze = async (o: {
     tabela: string;
     schema: TableField[];
     linhas: object[];

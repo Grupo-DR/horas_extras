@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, ReceiptText } from 'lucide-react';
-import { Bar, CartesianGrid, ComposedChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { ChevronDown, ChevronRight, Info, ReceiptText } from 'lucide-react';
 import {
   analiseVertical,
   CATEGORIA_LABEL,
   CategoriaCusto,
   computeDashboardGerencial,
   DreCell,
+  DreContabilLinha,
   EstruturaLinha,
   EstruturaValor,
   FinConsultaPayload,
@@ -106,12 +106,13 @@ export const AnaliseDadosPage: React.FC<AnaliseDadosPageProps> = ({ payload }) =
   const snapshot = useMemo(() => computeDashboardGerencial(payload, filters), [payload, filters]);
   const { estrutura } = snapshot;
 
-  const [modoGrafico, setModoGrafico] = useState<'pct' | 'brl'>('pct');
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
-  const [contaAberta, setContaAberta] = useState<(ContaDetalhe & { cat: CategoriaCusto }) | null>(null);
+  const [contaAberta, setContaAberta] = useState<{ alvo: ContaDetalhe; ccs: string[]; semCc: boolean } | null>(null);
   const obraDoCc = useMemo(() => new Map(payload.cc.map(([cct, ccdr]) => [cct, ccdr || cct])), [payload.cc]);
 
   const linha = (key: EstruturaLinha['key']) => estrutura.linhas.find(l => l.key === key)!;
+  const dre = snapshot.dreContabil;
+  const rl: DreContabilLinha = dre.linhas.find(l => l.key === 'RL')!;
   const fat = linha('FAT');
 
   const toggle = (key: string) =>
@@ -122,32 +123,18 @@ export const AnaliseDadosPage: React.FC<AnaliseDadosPageProps> = ({ payload }) =
       return next;
     });
 
-  // Custos em módulo, em R$ ou em % do faturamento do mesmo lado (previsto ou real) e do mesmo mês.
-  const chartData = useMemo(
-    () =>
-      estrutura.mensal.map(m => {
-        const row: Record<string, string | number | null> = { name: m.label.slice(0, 3) };
-        for (const cat of CATS) {
-          const v = m[cat];
-          const conv = (x: number | null, base: number | null) => {
-            if (x === null) return null;
-            if (modoGrafico === 'brl') return Math.abs(x);
-            return base && base > 0 ? (Math.abs(x) / base) * 100 : null;
-          };
-          row[`${cat}_comp`] = conv(v.comp, m.fat.comp);
-          row[`${cat}_real`] = conv(v.real, m.fat.real);
-        }
-        return row;
-      }),
-    [estrutura.mensal, modoGrafico]
-  );
-
-  const fmtEixo = (v: number) => (modoGrafico === 'pct' ? `${Math.round(v)}%` : fmtBrlCompact(v).replace('R$ ', ''));
-  const fmtTooltip = (v: number) =>
-    modoGrafico === 'pct' ? `${v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` : fmtBrl(v);
-
   const abrirConta = (cat: CategoriaCusto, grupo: string, conta: string, real: number | null) =>
-    setContaAberta({ cat, conta, grupo, desc: CATEGORIA_LABEL[cat], realDre: real });
+    setContaAberta({
+      alvo: { conta, grupo, desc: CATEGORIA_LABEL[cat], realDre: real },
+      ccs: cat === 'ADM' ? estrutura.ccsSede : estrutura.ccsObras,
+      semCc: cat !== 'ADM' && snapshot.exportacao.semCc,
+    });
+  const abrirContaDre = (linhaDre: string, conta: string, real: number | null) =>
+    setContaAberta({
+      alvo: { conta, grupo: linhaDre, desc: 'DRE', realDre: real },
+      ccs: snapshot.exportacao.ccs,
+      semCc: snapshot.exportacao.semCc,
+    });
 
   return (
     <div className="space-y-5">
@@ -160,70 +147,6 @@ export const AnaliseDadosPage: React.FC<AnaliseDadosPageProps> = ({ payload }) =
         ))}
         <CategoriaCard titulo="Resultado" v={linha('RES')} fat={fat} tipo={tipo} />
       </div>
-
-      {/* Evolução mensal da estrutura de custos */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">Estrutura de custos por mês</h2>
-            <p className="text-xs text-slate-500">
-              Em cada mês: coluna clara = <strong>{tipo}</strong>, coluna escura = Real ·{' '}
-              {modoGrafico === 'pct' ? 'em % do faturamento do mês' : 'em R$'}
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
-              {CATS.map(cat => (
-                <span key={cat} className="inline-flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-sm" style={{ background: COR[cat] }} aria-hidden="true" />
-                  {CATEGORIA_LABEL[cat]}
-                </span>
-              ))}
-            </div>
-            <div className="inline-flex items-center rounded-xl bg-slate-100 p-1">
-              {(['pct', 'brl'] as const).map(m => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setModoGrafico(m)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                    modoGrafico === m ? 'bg-white text-[#0b1d4f] shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {m === 'pct' ? '% Fat.' : 'R$'}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-        {chartData.length === 0 ? (
-          <p className="py-10 text-center text-xs text-slate-400">Sem dados no período.</p>
-        ) : (
-          <div className="h-[320px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={chartData} margin={{ top: 8, right: 8, left: 4, bottom: 8 }} barGap={2} barCategoryGap="20%">
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={{ stroke: '#cbd5e1' }} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={v => fmtEixo(Number(v))} width={62} />
-                <Tooltip
-                  contentStyle={{ borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '12px' }}
-                  formatter={(val: unknown, name: unknown) => {
-                    const [cat, lado] = String(name).split('_') as [CategoriaCusto, string];
-                    const rotulo = `${CATEGORIA_LABEL[cat] ?? cat} · ${lado === 'comp' ? tipo : 'Real'}`;
-                    return [val === null || val === undefined ? '–' : fmtTooltip(Number(val)), rotulo];
-                  }}
-                />
-                {CATS.map(cat => (
-                  <Bar key={`${cat}_comp`} dataKey={`${cat}_comp`} stackId="comp" fill={COR[cat]} fillOpacity={0.35} maxBarSize={22} />
-                ))}
-                {CATS.map(cat => (
-                  <Bar key={`${cat}_real`} dataKey={`${cat}_real`} stackId="real" fill={COR[cat]} maxBarSize={22} />
-                ))}
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-      </section>
 
       {/* Estrutura do resultado com abertura por grupo e conta */}
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -321,13 +244,131 @@ export const AnaliseDadosPage: React.FC<AnaliseDadosPageProps> = ({ payload }) =
         </div>
       </section>
 
+      {/* DRE pelo plano de contas */}
+      <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">Demonstração do Resultado (DRE)</h2>
+            <p className="text-xs text-slate-500">
+              Todas as contas de resultado do razão, pela natureza no plano de contas (Lei 6.404/76, art. 187) · análise
+              vertical sobre a receita líquida · clique nas linhas para abrir e na conta para ver os lançamentos
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setAbertos(prev => new Set([...prev, ...dre.linhas.flatMap(l => [`dre|${l.key}`, ...l.subs.map(sb => `dre|${l.key}|${sb.label}`)])]))}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Expandir tudo
+            </button>
+            <button
+              type="button"
+              onClick={() => setAbertos(prev => new Set([...prev].filter(k => !k.startsWith('dre|'))))}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Recolher
+            </button>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="sticky left-0 z-10 min-w-[340px] border-r border-slate-200 bg-slate-50 px-4 py-2.5">Linha</th>
+                <th className="border-l border-slate-200 px-2.5 py-2 text-right">{tipo}</th>
+                <th className="px-2.5 py-2 text-right">Real</th>
+                <th className="px-2.5 py-2 text-right" title={`Real − ${tipo} (positivo = favorável)`}>Dif. R$</th>
+                <th className="border-l border-slate-100 px-2.5 py-2 text-right">% RL {tipo}</th>
+                <th className="px-2.5 py-2 text-right">% RL Real</th>
+                <th className="px-2 py-2 text-right" title="% da receita líquida no Real − no previsto. Verde = aderente.">% RL Desvio</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {dre.linhas.map(l => {
+                const lKey = `dre|${l.key}`;
+                const abre = !l.subtotal && l.subs.length > 0;
+                const aberto = abre && abertos.has(lKey);
+                const destaque = l.key === 'RL' || l.key === 'EBITDA';
+                const bg = l.subtotal ? (destaque ? 'bg-blue-50/70' : 'bg-slate-100/80') : 'bg-white';
+                return (
+                  <React.Fragment key={l.key}>
+                    <tr onClick={abre ? () => toggle(lKey) : undefined} className={`${bg} ${abre ? 'cursor-pointer hover:bg-slate-50' : ''}`}>
+                      <td className={`sticky left-0 z-10 border-r border-slate-200 px-4 py-2 text-xs ${bg} ${l.subtotal ? 'font-bold text-slate-900' : 'font-semibold text-slate-800'}`}>
+                        <span className="flex items-center gap-1.5">
+                          {abre ? (
+                            aberto ? <ChevronDown className="h-3.5 w-3.5 text-slate-500" /> : <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                          ) : (
+                            <span className="w-3.5" />
+                          )}
+                          {l.label}
+                        </span>
+                      </td>
+                      <ValoresCells v={l} fat={rl} forte={l.subtotal} />
+                    </tr>
+                    {aberto &&
+                      l.subs.map(sb => {
+                        const sKey = `${lKey}|${sb.label}`;
+                        const sAberto = abertos.has(sKey);
+                        return (
+                          <React.Fragment key={sKey}>
+                            <tr onClick={() => toggle(sKey)} className="cursor-pointer bg-white hover:bg-slate-50">
+                              <td className="sticky left-0 z-10 border-r border-slate-200 bg-white py-1.5 pl-10 pr-4 text-xs font-medium text-slate-700">
+                                <span className="flex items-center gap-1.5">
+                                  {sAberto ? <ChevronDown className="h-3 w-3 text-slate-400" /> : <ChevronRight className="h-3 w-3 text-slate-300" />}
+                                  <span className="truncate">{sb.label}</span>
+                                  <span className="ml-auto text-[10px] font-medium text-slate-400">{sb.contas.length}</span>
+                                </span>
+                              </td>
+                              <ValoresCells v={sb} fat={rl} />
+                            </tr>
+                            {sAberto &&
+                              sb.contas.map(c => (
+                                <tr
+                                  key={`${sKey}|${c.conta}`}
+                                  onClick={c.semLancamentos ? undefined : () => abrirContaDre(l.label, c.conta, c.real)}
+                                  title={c.semLancamentos ? 'Valor digitado ou calculado: não há lançamentos no razão' : 'Clique para ver os lançamentos desta conta'}
+                                  className={`group/conta bg-white ${c.semLancamentos ? '' : 'cursor-pointer hover:bg-blue-50/60'}`}
+                                >
+                                  <td className="sticky left-0 z-10 border-r border-slate-200 bg-white py-1.5 pl-16 pr-4 text-[11px] text-slate-500 group-hover/conta:bg-blue-50 group-hover/conta:text-[#0b1d4f]">
+                                    <span className="flex items-center gap-1.5">
+                                      <span className="font-mono">{c.conta}</span>
+                                      <span className="truncate text-slate-400" title={c.desc ?? undefined}>{c.desc}</span>
+                                      {!c.semLancamentos && (
+                                        <ReceiptText className="h-3 w-3 shrink-0 opacity-0 transition group-hover/conta:opacity-100" aria-hidden="true" />
+                                      )}
+                                    </span>
+                                  </td>
+                                  <ValoresCells v={c} fat={rl} />
+                                </tr>
+                              ))}
+                          </React.Fragment>
+                        );
+                      })}
+                  </React.Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {dre.observacoes.length > 0 && (
+          <div className="space-y-1 border-t border-slate-100 px-5 py-3">
+            {dre.observacoes.map(o => (
+              <p key={o} className="flex items-start gap-1.5 text-[11px] text-slate-500">
+                <Info className="mt-px h-3.5 w-3.5 shrink-0 text-slate-400" /> {o}
+              </p>
+            ))}
+          </div>
+        )}
+      </section>
+
       {contaAberta && (
         <LancamentosModal
-          alvo={contaAberta}
+          alvo={contaAberta.alvo}
           anos={anos}
           meses={meses}
-          ccs={contaAberta.cat === 'ADM' ? estrutura.ccsSede : estrutura.ccsObras}
-          semCc={contaAberta.cat !== 'ADM' && snapshot.exportacao.semCc}
+          ccs={contaAberta.ccs}
+          semCc={contaAberta.semCc}
           obraDoCc={obraDoCc}
           onClose={() => setContaAberta(null)}
         />

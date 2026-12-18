@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.finCarregarRazao = exports.finAutorizarCarga = exports.FIN_CARGA_CLAIM = exports.garantirTabela = exports.assertSuperAdmin = exports.bigquery = exports.DATASET_BRONZE = exports.LOCATION = void 0;
+exports.finCarregarRazao = exports.finAutorizarCarga = exports.FIN_CARGA_CLAIM = exports.garantirTabela = exports.assertAcessoFinanceiro = exports.assertSuperAdmin = exports.bigquery = exports.DATASET_BRONZE = exports.LOCATION = void 0;
 /**
  * Lakehouse financeiro — carga do razão contábil (Protheus) na camada bronze do BigQuery.
  *
@@ -56,6 +56,22 @@ const assertSuperAdmin = async (uid) => {
     return String(profile.email ?? uid);
 };
 exports.assertSuperAdmin = assertSuperAdmin;
+/** Módulo Financeiro (piloto): super admin ou liberação individual features.financeiroGerencial. */
+const assertAcessoFinanceiro = async (uid) => {
+    const snap = await admin.firestore().collection("user_profiles").doc(uid).get();
+    const profile = snap.data();
+    if (!profile) {
+        throw new https_1.HttpsError("permission-denied", "Perfil de usuário não encontrado.");
+    }
+    // Piloto: só super admin e quem tem a liberação individual features.financeiroGerencial.
+    const isSuperAdmin = profile.isSuperAdmin === true;
+    const liberado = profile.features?.financeiroGerencial === true;
+    if (!isSuperAdmin && !liberado) {
+        throw new https_1.HttpsError("permission-denied", "Sem acesso ao módulo Financeiro.");
+    }
+    return { email: String(profile.email ?? uid), isSuperAdmin };
+};
+exports.assertAcessoFinanceiro = assertAcessoFinanceiro;
 /** Cria o dataset da bronze e a tabela na primeira carga (idempotente). */
 const garantirTabela = async (nome, schema, opcoes) => {
     const dataset = exports.bigquery.dataset(exports.DATASET_BRONZE);

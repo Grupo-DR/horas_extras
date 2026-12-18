@@ -6,31 +6,26 @@
  *   - dim_centro_custo, dim_conta
  *   - razao_totvs (filiais 0101/0201, sem CC 999, sem APURA/ZERAMENTO, 3.0.1.503 -> 3.0.1.502)
  *   - valores_gerenciais (se carregada; sem APURA/ZERAMENTO)
- *   - medicoes_obra (se carregada futuramente)
+ *   - medicoes_obra (digitadas na aba Medições e Previsões; impostos sobre elas calculados aqui,
+ *     regra 6.2, no cenário 3 do fato)
  *   - budget e forecast (apenas versões vigentes em plano_versoes; 3015.03 Construtora -> 3015.02)
  *
  * Controle de acesso aplicado no servidor: super admin ou área BI "Financeiro".
  */
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import * as logger from "firebase-functions/logger";
-import * as admin from "firebase-admin";
-import { bigquery, DATASET_BRONZE, LOCATION } from "./financeiro";
+import { assertAcessoFinanceiro, bigquery, DATASET_BRONZE, LOCATION } from "./financeiro";
+import {
+    aliquotaEfetiva,
+    CONTA_MEDICAO,
+    CONTAS_IMPOSTO,
+    GRUPO_MEDICAO,
+    impostosSobreReceita,
+    normalizarArea,
+} from "./shared/financeiro/digitacao";
 
 const tabelaNaoExiste = (err: unknown) => /not found/i.test(String((err as Error)?.message ?? err));
 
-const assertAcessoFinanceiro = async (uid: string) => {
-    const snap = await admin.firestore().collection("user_profiles").doc(uid).get();
-    const profile = snap.data();
-    if (!profile) {
-        throw new HttpsError("permission-denied", "Perfil de usuário não encontrado.");
-    }
-    // Piloto: só super admin e quem tem a liberação individual features.financeiroGerencial.
-    const isSuperAdmin = profile.isSuperAdmin === true;
-    const liberado = profile.features?.financeiroGerencial === true;
-    if (!isSuperAdmin && !liberado) {
-        throw new HttpsError("permission-denied", "Sem acesso ao módulo Financeiro.");
-    }
-};
 
 interface DimCcRow {
     cc_totvs: string;
@@ -52,6 +47,16 @@ interface DimContaRow {
 interface FatoAggRow {
     cc_totvs: string | null;
     conta: string | null;
+    /** Só no razão: descrição da conta, usada quando ela não está na dimensão. */
+    descricao?: string | null;
+    ano_mes: unknown;
+    valor: unknown;
+}
+
+interface MedicaoRow {
+    cc_totvs: string | null;
+    cc_dr: string | null;
+    area: string | null;
     ano_mes: unknown;
     valor: unknown;
 }
@@ -78,12 +83,11 @@ const queryOptional = async <T>(sql: string, fonte: string, fontesAusentes: stri
     }
 };
 
-export const finConsulta = onCall({ region: "us-central1", timeoutSeconds: 60, memory: "512MiB" }, async request => {
-    if (!request.auth) {
-        throw new HttpsError("unauthenticated", "Faça login para acessar o Financeiro.");
-    }
-    await assertAcessoFinanceiro(request.auth.uid);
-
+/**
+ * Monta a base consolidada (formato colunar lido pelo motor do portal). Usada pela tela
+ * (finConsulta) e pelo Assistente IA (financeiroAssistente.ts).
+ */
+export const montarPayloadFinanceiro = async () => {
     const fontesCarregadas: string[] = [];
     const fontesAusentes: string[] = [];
 
@@ -121,6 +125,7 @@ export const finConsulta = onCall({ region: "us-central1", timeoutSeconds: 60, m
                     ELSE NULLIF(TRIM(COALESCE(centro_custo, '')), '')
                 END AS cc_totvs,
                 TRIM(conta) AS conta,
+                ANY_VALUE(NULLIF(TRIM(COALESCE(descricao_conta, '')), '')) AS descricao,
                 EXTRACT(YEAR FROM data) * 100 + EXTRACT(MONTH FROM data) AS ano_mes,
                 SUM((COALESCE(debito, 0) - COALESCE(credito, 0)) * -1) AS valor
             FROM \`${DATASET_BRONZE}.razao_totvs\`
@@ -217,15 +222,15 @@ export const finConsulta = onCall({ region: "us-central1", timeoutSeconds: 60, m
             `, "forecast", fontesAusentes)
             : Promise.resolve(null),
 
-        queryOptional<FatoAggRow>(`
+        queryOptional<MedicaoRow>(`
             SELECT
                 NULLIF(TRIM(COALESCE(cc_totvs, '')), '') AS cc_totvs,
-                TRIM(conta) AS conta,
+                TRIM(cc_dr) AS cc_dr,
+                ANY_VALUE(area) AS area,
                 CAST(ano AS INT64) * 100 + CAST(mes AS INT64) AS ano_mes,
-                SUM(COALESCE(medicao, 0)) AS valor
+                CAST(SUM(COALESCE(medicao, 0)) AS FLOAT64) AS valor
             FROM \`${DATASET_BRONZE}.medicoes_obra\`
-            WHERE COALESCE(TRIM(conta), '') != ''
-            GROUP BY cc_totvs, conta, ano_mes
+            GROUP BY cc_totvs, cc_dr, ano_mes
             HAVING ABS(SUM(COALESCE(medicao, 0))) > 0.0001
         `, "medicoes_obra", fontesAusentes),
     ]);
@@ -286,7 +291,7 @@ export const finConsulta = onCall({ region: "us-central1", timeoutSeconds: 60, m
         return -1;
     };
 
-    const resolveConta = (raw: string | null): number => {
+    const resolveConta = (raw: string | null, descricao?: string | null): number => {
         if (!raw) return -1;
         const clean = raw.trim();
         if (!clean) return -1;
@@ -295,7 +300,7 @@ export const finConsulta = onCall({ region: "us-central1", timeoutSeconds: 60, m
         // Conta não mapeada na dimensão: entra com grupo/tipo nulos para não perder rastreabilidade.
         const idx = contaList.length;
         contaIndex.set(clean, idx);
-        contaList.push([clean, clean, null, null, null]);
+        contaList.push([clean, descricao ? String(descricao).trim() : clean, null, null, null]);
         return idx;
     };
 
@@ -306,7 +311,7 @@ export const finConsulta = onCall({ region: "us-central1", timeoutSeconds: 60, m
     const ingest = (rows: FatoAggRow[] | null, cenario: 0 | 1 | 2, skipFaturamentoImpostos = false) => {
         if (!rows) return;
         for (const r of rows) {
-            const k = resolveConta(r.conta);
+            const k = resolveConta(r.conta, r.descricao);
             if (k < 0) continue;
             const tipoConta = contaList[k][3];
             if (skipFaturamentoImpostos && (tipoConta === "Faturamento" || tipoConta === "Impostos")) {
@@ -330,7 +335,61 @@ export const finConsulta = onCall({ region: "us-central1", timeoutSeconds: 60, m
 
     ingest(razaoRows, 0, false);
     ingest(gerenciaisRows, 0, false);
-    ingest(medicoesRows, 0, false);
+    // Medições digitadas (aba Medições e Previsões): Real do modo Medição, na conta 0.0.0.0.000001.
+    // O CC vem pelo CC Totvs gravado ou, sem ele, pelo CC DR.
+    const garantirConta = (conta: string, desc: string, grupo: string, tipo: string) => {
+        if (contaIndex.has(conta)) return;
+        contaIndex.set(conta, contaList.length);
+        contaList.push([conta, desc, grupo, tipo, null]);
+    };
+    garantirConta(CONTA_MEDICAO, "Medições", GRUPO_MEDICAO, "Medição");
+    const ccDaMedicao = (r: MedicaoRow): string | null => {
+        const cct = r.cc_totvs ? String(r.cc_totvs).trim() : "";
+        if (cct && ccIndex.has(cct)) return cct;
+        return r.cc_dr ? String(r.cc_dr).trim() : cct || null;
+    };
+    ingest((medicoesRows ?? []).map(r => ({ cc_totvs: ccDaMedicao(r), conta: CONTA_MEDICAO, ano_mes: r.ano_mes, valor: r.valor })), 0, false);
+
+    // Impostos sobre as medições (regra 6.2): alíquota efetiva do CC DR no mês pelo razão
+    // (−Impostos ÷ Faturamento); sem ela, a padrão. Vão no cenário 3, negativos.
+    if (medicoesRows && medicoesRows.length > 0) {
+        const fatImp = new Map<string, { fat: number; imp: number }>();
+        for (const r of razaoRows ?? []) {
+            const k = contaIndex.get(String(r.conta ?? "").trim());
+            const tipo = k === undefined ? null : contaList[k][3];
+            if (tipo !== "Faturamento" && tipo !== "Impostos") continue;
+            const c = resolveCc(r.cc_totvs);
+            const ccdr = c >= 0 ? ccList[c][1] ?? ccList[c][0] : String(r.cc_totvs ?? "");
+            const chave = `${ccdr}|${Number(r.ano_mes)}`;
+            const acc = fatImp.get(chave) ?? { fat: 0, imp: 0 };
+            if (tipo === "Faturamento") acc.fat += Number(r.valor) || 0;
+            else acc.imp += Number(r.valor) || 0;
+            fatImp.set(chave, acc);
+        }
+        for (const area of ["Obras", "Rental"] as const) {
+            for (const [imposto, conta] of Object.entries(CONTAS_IMPOSTO[area])) {
+                garantirConta(conta, imposto, "01. IMPOSTOS", "Impostos");
+            }
+        }
+        for (const r of medicoesRows) {
+            const cc = ccDaMedicao(r);
+            const c = resolveCc(cc);
+            const m = Number(r.ano_mes);
+            const valor = Number(r.valor);
+            if (!Number.isFinite(m) || !Number.isFinite(valor)) continue;
+            const ccdr = (r.cc_dr ? String(r.cc_dr).trim() : "") || (c >= 0 ? ccList[c][1] : null) || cc || "";
+            const fi = fatImp.get(`${ccdr}|${m}`);
+            const aliquota = fi ? aliquotaEfetiva(fi.fat, fi.imp) : null;
+            const ccTotvs = c >= 0 ? ccList[c][0] : cc;
+            for (const imp of impostosSobreReceita(valor, normalizarArea(r.area), aliquota, { ccTotvs, anoMes: m, excecao: true })) {
+                const k = contaIndex.get(imp.conta)!;
+                const key = `3|${c}|${k}|${m}`;
+                const prev = fatoMap.get(key);
+                if (prev) prev.v -= imp.valor;
+                else fatoMap.set(key, { c, k, m, s: 3, v: -imp.valor });
+            }
+        }
+    }
     ingest(budgetRows, 1, false);
     ingest(forecastRows, 2, false);
 
@@ -370,8 +429,18 @@ export const finConsulta = onCall({ region: "us-central1", timeoutSeconds: 60, m
             temMedicao,
             anosDisponiveis,
             geradoEm: new Date().toISOString(),
+            mesesRazao: [...new Set((razaoRows ?? []).map(r => Number(r.ano_mes)))].sort((x, y) => x - y),
+            mesesMedicao: [...new Set((medicoesRows ?? []).map(r => Number(r.ano_mes)))].sort((x, y) => x - y),
         },
     };
+};
+
+export const finConsulta = onCall({ region: "us-central1", timeoutSeconds: 60, memory: "512MiB" }, async request => {
+    if (!request.auth) {
+        throw new HttpsError("unauthenticated", "Faça login para acessar o Financeiro.");
+    }
+    await assertAcessoFinanceiro(request.auth.uid);
+    return montarPayloadFinanceiro();
 });
 
 // ─── Lançamentos do Real (exportação detalhada da DRE) ───────────────────────

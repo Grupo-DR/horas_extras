@@ -5,10 +5,12 @@ import {
   Building2,
   Database,
   LayoutDashboard,
+  PencilLine,
   Loader2,
   Lock,
   PieChart,
   RefreshCw,
+  Sparkles,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -19,8 +21,10 @@ import { fetchFinConsulta } from './services/finConsultaService';
 import { DashboardGerencialPage } from './pages/DashboardGerencialPage';
 import { AnaliseDadosPage } from './pages/AnaliseDadosPage';
 import { CentrosCustoPage } from './pages/CentrosCustoPage';
+import { DigitacaoPage } from './pages/DigitacaoPage';
+import { AssistentePage } from './pages/AssistentePage';
 
-type FinTab = 'GERENCIAL' | 'CENTROS_CUSTO' | 'ANALISE';
+type FinTab = 'GERENCIAL' | 'CENTROS_CUSTO' | 'ANALISE' | 'DIGITACAO' | 'ASSISTENTE';
 
 const TABS: {
   id: FinTab;
@@ -46,8 +50,22 @@ const TABS: {
   {
     id: 'ANALISE',
     label: 'Análise de Dados',
-    subtitle: 'Estrutura de custos: diretos, indiretos e despesas administrativas da Sede × Budget/Forecast',
+    subtitle: 'Estrutura do resultado e DRE pelo plano de contas × Budget/Forecast',
     icon: PieChart,
+    ready: true,
+  },
+  {
+    id: 'DIGITACAO',
+    label: 'Medições e Previsões',
+    subtitle: 'Digitação das medições de obra e das previsões semanais por grupo contábil',
+    icon: PencilLine,
+    ready: true,
+  },
+  {
+    id: 'ASSISTENTE',
+    label: 'Assistente IA',
+    subtitle: 'Pergunte sobre resultado, desvios, centros de custo, contas e fornecedores',
+    icon: Sparkles,
     ready: true,
   },
 ];
@@ -285,6 +303,14 @@ export const FinanceiroApp: React.FC = () => {
             <CentrosCustoPage payload={payload} />
           ) : activeTab === 'ANALISE' ? (
             <AnaliseDadosPage payload={payload} />
+          ) : activeTab === 'ASSISTENTE' ? (
+            <AssistentePage />
+          ) : activeTab === 'DIGITACAO' ? (
+            <DigitacaoPage
+              payload={payload}
+              podeImportar={profile?.isSuperAdmin === true}
+              onBaseAlterada={() => void loadData(true)}
+            />
           ) : (
             <PlaceholderTab title={currentTab.label} subtitle={currentTab.subtitle} />
           )}

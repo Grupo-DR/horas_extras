@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.aiGenerateContent = void 0;
+exports.aiGenerateContent = exports.GEMINI_MODEL = exports.GEMINI_API_KEY = void 0;
 /**
  * Chamadas ao Gemini feitas pelo servidor.
  *
@@ -16,10 +16,10 @@ const https_1 = require("firebase-functions/v2/https");
 const params_1 = require("firebase-functions/params");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
-const GEMINI_API_KEY = (0, params_1.defineSecret)("GEMINI_API_KEY");
+exports.GEMINI_API_KEY = (0, params_1.defineSecret)("GEMINI_API_KEY");
 /** Trocar o modelo de todo o portal é mudar só esta linha. */
-const GEMINI_MODEL = "gemini-3-flash-preview";
-const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+exports.GEMINI_MODEL = "gemini-3-flash-preview";
+const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${exports.GEMINI_MODEL}:generateContent`;
 /** Prazo total dentro dos 300 s da função; cada tentativa tem limite próprio. */
 const GEMINI_DEADLINE_MS = 285000;
 /** Uma leitura de RDO leva 20–60 s; acima disso o modelo travou e vale tentar de novo. */
@@ -80,7 +80,7 @@ const assertModuleAccess = async (uid, feature) => {
 };
 exports.aiGenerateContent = (0, https_1.onCall)({
     region: "us-central1",
-    secrets: [GEMINI_API_KEY],
+    secrets: [exports.GEMINI_API_KEY],
     timeoutSeconds: 300,
     memory: "512MiB",
 }, async (request) => {
@@ -117,7 +117,7 @@ exports.aiGenerateContent = (0, https_1.onCall)({
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    "x-goog-api-key": GEMINI_API_KEY.value(),
+                    "x-goog-api-key": exports.GEMINI_API_KEY.value(),
                 },
                 body: JSON.stringify(body),
                 signal: AbortSignal.timeout(Math.min(GEMINI_ATTEMPT_TIMEOUT_MS, remaining)),

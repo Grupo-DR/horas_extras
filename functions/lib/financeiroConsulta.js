@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.finLancamentos = exports.finConsulta = void 0;
+exports.finLancamentos = exports.finConsulta = exports.montarPayloadFinanceiro = void 0;
 /**
  * Lakehouse financeiro — consulta consolidada da camada bronze com regras da camada prata
  * aplicadas em SQL, devolvendo os dados no formato colunar compacto que o motor do portal lê.
@@ -9,29 +9,17 @@ exports.finLancamentos = exports.finConsulta = void 0;
  *   - dim_centro_custo, dim_conta
  *   - razao_totvs (filiais 0101/0201, sem CC 999, sem APURA/ZERAMENTO, 3.0.1.503 -> 3.0.1.502)
  *   - valores_gerenciais (se carregada; sem APURA/ZERAMENTO)
- *   - medicoes_obra (se carregada futuramente)
+ *   - medicoes_obra (digitadas na aba Medições e Previsões; impostos sobre elas calculados aqui,
+ *     regra 6.2, no cenário 3 do fato)
  *   - budget e forecast (apenas versões vigentes em plano_versoes; 3015.03 Construtora -> 3015.02)
  *
  * Controle de acesso aplicado no servidor: super admin ou área BI "Financeiro".
  */
 const https_1 = require("firebase-functions/v2/https");
 const logger = require("firebase-functions/logger");
-const admin = require("firebase-admin");
 const financeiro_1 = require("./financeiro");
+const digitacao_1 = require("./shared/financeiro/digitacao");
 const tabelaNaoExiste = (err) => /not found/i.test(String(err?.message ?? err));
-const assertAcessoFinanceiro = async (uid) => {
-    const snap = await admin.firestore().collection("user_profiles").doc(uid).get();
-    const profile = snap.data();
-    if (!profile) {
-        throw new https_1.HttpsError("permission-denied", "Perfil de usuário não encontrado.");
-    }
-    // Piloto: só super admin e quem tem a liberação individual features.financeiroGerencial.
-    const isSuperAdmin = profile.isSuperAdmin === true;
-    const liberado = profile.features?.financeiroGerencial === true;
-    if (!isSuperAdmin && !liberado) {
-        throw new https_1.HttpsError("permission-denied", "Sem acesso ao módulo Financeiro.");
-    }
-};
 const queryOptional = async (sql, fonte, fontesAusentes) => {
     try {
         const [rows] = await financeiro_1.bigquery.query({ location: financeiro_1.LOCATION, query: sql });
@@ -46,11 +34,11 @@ const queryOptional = async (sql, fonte, fontesAusentes) => {
         throw new https_1.HttpsError("internal", `Não foi possível consultar a fonte "${fonte}" no BigQuery.`);
     }
 };
-exports.finConsulta = (0, https_1.onCall)({ region: "us-central1", timeoutSeconds: 60, memory: "512MiB" }, async (request) => {
-    if (!request.auth) {
-        throw new https_1.HttpsError("unauthenticated", "Faça login para acessar o Financeiro.");
-    }
-    await assertAcessoFinanceiro(request.auth.uid);
+/**
+ * Monta a base consolidada (formato colunar lido pelo motor do portal). Usada pela tela
+ * (finConsulta) e pelo Assistente IA (financeiroAssistente.ts).
+ */
+const montarPayloadFinanceiro = async () => {
     const fontesCarregadas = [];
     const fontesAusentes = [];
     // 1. Dimensões (obrigatórias para montar os eixos de CC e Conta)
@@ -87,6 +75,7 @@ exports.finConsulta = (0, https_1.onCall)({ region: "us-central1", timeoutSecond
                     ELSE NULLIF(TRIM(COALESCE(centro_custo, '')), '')
                 END AS cc_totvs,
                 TRIM(conta) AS conta,
+                ANY_VALUE(NULLIF(TRIM(COALESCE(descricao_conta, '')), '')) AS descricao,
                 EXTRACT(YEAR FROM data) * 100 + EXTRACT(MONTH FROM data) AS ano_mes,
                 SUM((COALESCE(debito, 0) - COALESCE(credito, 0)) * -1) AS valor
             FROM \`${financeiro_1.DATASET_BRONZE}.razao_totvs\`
@@ -182,12 +171,12 @@ exports.finConsulta = (0, https_1.onCall)({ region: "us-central1", timeoutSecond
         queryOptional(`
             SELECT
                 NULLIF(TRIM(COALESCE(cc_totvs, '')), '') AS cc_totvs,
-                TRIM(conta) AS conta,
+                TRIM(cc_dr) AS cc_dr,
+                ANY_VALUE(area) AS area,
                 CAST(ano AS INT64) * 100 + CAST(mes AS INT64) AS ano_mes,
-                SUM(COALESCE(medicao, 0)) AS valor
+                CAST(SUM(COALESCE(medicao, 0)) AS FLOAT64) AS valor
             FROM \`${financeiro_1.DATASET_BRONZE}.medicoes_obra\`
-            WHERE COALESCE(TRIM(conta), '') != ''
-            GROUP BY cc_totvs, conta, ano_mes
+            GROUP BY cc_totvs, cc_dr, ano_mes
             HAVING ABS(SUM(COALESCE(medicao, 0))) > 0.0001
         `, "medicoes_obra", fontesAusentes),
     ]);
@@ -252,7 +241,7 @@ exports.finConsulta = (0, https_1.onCall)({ region: "us-central1", timeoutSecond
             return byDr;
         return -1;
     };
-    const resolveConta = (raw) => {
+    const resolveConta = (raw, descricao) => {
         if (!raw)
             return -1;
         const clean = raw.trim();
@@ -264,7 +253,7 @@ exports.finConsulta = (0, https_1.onCall)({ region: "us-central1", timeoutSecond
         // Conta não mapeada na dimensão: entra com grupo/tipo nulos para não perder rastreabilidade.
         const idx = contaList.length;
         contaIndex.set(clean, idx);
-        contaList.push([clean, clean, null, null, null]);
+        contaList.push([clean, descricao ? String(descricao).trim() : clean, null, null, null]);
         return idx;
     };
     // 4. Consolidação de fatos por chave (cenario, ccIdx, contaIdx, anoMes)
@@ -274,7 +263,7 @@ exports.finConsulta = (0, https_1.onCall)({ region: "us-central1", timeoutSecond
         if (!rows)
             return;
         for (const r of rows) {
-            const k = resolveConta(r.conta);
+            const k = resolveConta(r.conta, r.descricao);
             if (k < 0)
                 continue;
             const tipoConta = contaList[k][3];
@@ -301,7 +290,68 @@ exports.finConsulta = (0, https_1.onCall)({ region: "us-central1", timeoutSecond
     };
     ingest(razaoRows, 0, false);
     ingest(gerenciaisRows, 0, false);
-    ingest(medicoesRows, 0, false);
+    // Medições digitadas (aba Medições e Previsões): Real do modo Medição, na conta 0.0.0.0.000001.
+    // O CC vem pelo CC Totvs gravado ou, sem ele, pelo CC DR.
+    const garantirConta = (conta, desc, grupo, tipo) => {
+        if (contaIndex.has(conta))
+            return;
+        contaIndex.set(conta, contaList.length);
+        contaList.push([conta, desc, grupo, tipo, null]);
+    };
+    garantirConta(digitacao_1.CONTA_MEDICAO, "Medições", digitacao_1.GRUPO_MEDICAO, "Medição");
+    const ccDaMedicao = (r) => {
+        const cct = r.cc_totvs ? String(r.cc_totvs).trim() : "";
+        if (cct && ccIndex.has(cct))
+            return cct;
+        return r.cc_dr ? String(r.cc_dr).trim() : cct || null;
+    };
+    ingest((medicoesRows ?? []).map(r => ({ cc_totvs: ccDaMedicao(r), conta: digitacao_1.CONTA_MEDICAO, ano_mes: r.ano_mes, valor: r.valor })), 0, false);
+    // Impostos sobre as medições (regra 6.2): alíquota efetiva do CC DR no mês pelo razão
+    // (−Impostos ÷ Faturamento); sem ela, a padrão. Vão no cenário 3, negativos.
+    if (medicoesRows && medicoesRows.length > 0) {
+        const fatImp = new Map();
+        for (const r of razaoRows ?? []) {
+            const k = contaIndex.get(String(r.conta ?? "").trim());
+            const tipo = k === undefined ? null : contaList[k][3];
+            if (tipo !== "Faturamento" && tipo !== "Impostos")
+                continue;
+            const c = resolveCc(r.cc_totvs);
+            const ccdr = c >= 0 ? ccList[c][1] ?? ccList[c][0] : String(r.cc_totvs ?? "");
+            const chave = `${ccdr}|${Number(r.ano_mes)}`;
+            const acc = fatImp.get(chave) ?? { fat: 0, imp: 0 };
+            if (tipo === "Faturamento")
+                acc.fat += Number(r.valor) || 0;
+            else
+                acc.imp += Number(r.valor) || 0;
+            fatImp.set(chave, acc);
+        }
+        for (const area of ["Obras", "Rental"]) {
+            for (const [imposto, conta] of Object.entries(digitacao_1.CONTAS_IMPOSTO[area])) {
+                garantirConta(conta, imposto, "01. IMPOSTOS", "Impostos");
+            }
+        }
+        for (const r of medicoesRows) {
+            const cc = ccDaMedicao(r);
+            const c = resolveCc(cc);
+            const m = Number(r.ano_mes);
+            const valor = Number(r.valor);
+            if (!Number.isFinite(m) || !Number.isFinite(valor))
+                continue;
+            const ccdr = (r.cc_dr ? String(r.cc_dr).trim() : "") || (c >= 0 ? ccList[c][1] : null) || cc || "";
+            const fi = fatImp.get(`${ccdr}|${m}`);
+            const aliquota = fi ? (0, digitacao_1.aliquotaEfetiva)(fi.fat, fi.imp) : null;
+            const ccTotvs = c >= 0 ? ccList[c][0] : cc;
+            for (const imp of (0, digitacao_1.impostosSobreReceita)(valor, (0, digitacao_1.normalizarArea)(r.area), aliquota, { ccTotvs, anoMes: m, excecao: true })) {
+                const k = contaIndex.get(imp.conta);
+                const key = `3|${c}|${k}|${m}`;
+                const prev = fatoMap.get(key);
+                if (prev)
+                    prev.v -= imp.valor;
+                else
+                    fatoMap.set(key, { c, k, m, s: 3, v: -imp.valor });
+            }
+        }
+    }
     ingest(budgetRows, 1, false);
     ingest(forecastRows, 2, false);
     const fatoC = [];
@@ -337,8 +387,18 @@ exports.finConsulta = (0, https_1.onCall)({ region: "us-central1", timeoutSecond
             temMedicao,
             anosDisponiveis,
             geradoEm: new Date().toISOString(),
+            mesesRazao: [...new Set((razaoRows ?? []).map(r => Number(r.ano_mes)))].sort((x, y) => x - y),
+            mesesMedicao: [...new Set((medicoesRows ?? []).map(r => Number(r.ano_mes)))].sort((x, y) => x - y),
         },
     };
+};
+exports.montarPayloadFinanceiro = montarPayloadFinanceiro;
+exports.finConsulta = (0, https_1.onCall)({ region: "us-central1", timeoutSeconds: 60, memory: "512MiB" }, async (request) => {
+    if (!request.auth) {
+        throw new https_1.HttpsError("unauthenticated", "Faça login para acessar o Financeiro.");
+    }
+    await (0, financeiro_1.assertAcessoFinanceiro)(request.auth.uid);
+    return (0, exports.montarPayloadFinanceiro)();
 });
 // ─── Lançamentos do Real (exportação detalhada da DRE) ───────────────────────
 /** Acima disso o arquivo fica pesado demais para o navegador: o usuário deve filtrar mais. */
@@ -356,7 +416,7 @@ exports.finLancamentos = (0, https_1.onCall)({ region: "us-central1", timeoutSec
     if (!request.auth) {
         throw new https_1.HttpsError("unauthenticated", "Faça login para acessar o Financeiro.");
     }
-    await assertAcessoFinanceiro(request.auth.uid);
+    await (0, financeiro_1.assertAcessoFinanceiro)(request.auth.uid);
     const anos = intList(request.data?.anos, 2000, 2100);
     const meses = intList(request.data?.meses, 1, 12);
     const ccsAceitos = new Set(Array.isArray(request.data?.ccs) ? request.data.ccs.map(c => String(c ?? "").trim()).filter(Boolean) : []);

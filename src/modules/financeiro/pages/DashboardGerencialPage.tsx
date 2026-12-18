@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import {
   Bar,
   CartesianGrid,
@@ -230,11 +230,13 @@ export const DashboardGerencialPage: React.FC<DashboardGerencialPageProps> = ({
   const [monthlyView, setMonthlyView] = useState<'table' | 'chart'>('table');
 
   // Mantém receitaBase coerente se o payload atualizar (ex.: após carregar medições)
+  // Quando as medições chegam (ou somem) com a base atualizada, o padrão acompanha: Medição se houver.
+  const tinhaMedicao = useRef(payload.meta.temMedicao);
   useEffect(() => {
-    if (!payload.meta.temMedicao && receitaBase === 'medicao') {
-      setReceitaBase('faturamento');
-    }
-  }, [payload.meta.temMedicao, receitaBase]);
+    if (payload.meta.temMedicao === tinhaMedicao.current) return;
+    tinhaMedicao.current = payload.meta.temMedicao;
+    setReceitaBase(payload.meta.temMedicao ? 'medicao' : 'faturamento');
+  }, [payload.meta.temMedicao]);
 
   const filters: GerencialFilters = useMemo(
     () => ({ indicador, tipo, tipoCC, regional, anos, meses, receitaBase }),
@@ -624,13 +626,13 @@ export const DashboardGerencialPage: React.FC<DashboardGerencialPageProps> = ({
                           {row.isTotal ? 'Total' : MESES_PT[(row.month ?? 1) - 1]}
                         </td>
                         <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-slate-600">
-                          {formatIndicadorValue(row.budget, indicador, true)}
+                          {formatIndicadorValue(row.budget, indicador)}
                         </td>
                         <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-slate-600">
-                          {formatIndicadorValue(row.forecast, indicador, true)}
+                          {formatIndicadorValue(row.forecast, indicador)}
                         </td>
                         <td className="whitespace-nowrap px-2 py-2 text-right font-semibold tabular-nums text-slate-900">
-                          {formatIndicadorValue(row.real, indicador, true)}
+                          {formatIndicadorValue(row.real, indicador)}
                         </td>
                         <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
                           {row.desvBudget !== null ? (

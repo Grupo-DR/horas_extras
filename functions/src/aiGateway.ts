@@ -14,10 +14,10 @@ import { defineSecret } from "firebase-functions/params";
 import * as logger from "firebase-functions/logger";
 import * as admin from "firebase-admin";
 
-const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
+export const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
 
 /** Trocar o modelo de todo o portal é mudar só esta linha. */
-const GEMINI_MODEL = "gemini-3-flash-preview";
+export const GEMINI_MODEL = "gemini-3-flash-preview";
 const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 /** Prazo total dentro dos 300 s da função; cada tentativa tem limite próprio. */
 const GEMINI_DEADLINE_MS = 285_000;
