@@ -10,6 +10,7 @@ import {
   Lock,
   PieChart,
   RefreshCw,
+  ShoppingCart,
   Sparkles,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -23,8 +24,9 @@ import { AnaliseDadosPage } from './pages/AnaliseDadosPage';
 import { CentrosCustoPage } from './pages/CentrosCustoPage';
 import { DigitacaoPage } from './pages/DigitacaoPage';
 import { AssistentePage } from './pages/AssistentePage';
+import { ComprasPage } from './pages/ComprasPage';
 
-type FinTab = 'GERENCIAL' | 'CENTROS_CUSTO' | 'ANALISE' | 'DIGITACAO' | 'ASSISTENTE';
+type FinTab = 'GERENCIAL' | 'CENTROS_CUSTO' | 'ANALISE' | 'COMPRAS' | 'DIGITACAO' | 'ASSISTENTE';
 
 const TABS: {
   id: FinTab;
@@ -52,6 +54,13 @@ const TABS: {
     label: 'Análise de Dados',
     subtitle: 'Estrutura do resultado e DRE pelo plano de contas × Budget/Forecast',
     icon: PieChart,
+    ready: true,
+  },
+  {
+    id: 'COMPRAS',
+    label: 'Compras',
+    subtitle: 'Pedidos de compra do Protheus: comprometido, volume e controle',
+    icon: ShoppingCart,
     ready: true,
   },
   {
@@ -303,6 +312,8 @@ export const FinanceiroApp: React.FC = () => {
             <CentrosCustoPage payload={payload} />
           ) : activeTab === 'ANALISE' ? (
             <AnaliseDadosPage payload={payload} />
+          ) : activeTab === 'COMPRAS' ? (
+            <ComprasPage />
           ) : activeTab === 'ASSISTENTE' ? (
             <AssistentePage />
           ) : activeTab === 'DIGITACAO' ? (

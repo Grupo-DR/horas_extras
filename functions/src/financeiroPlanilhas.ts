@@ -27,8 +27,9 @@ import { assertSuperAdmin, bigquery, DATASET_BRONZE, garantirTabela, LOCATION } 
 import { abaDoPlano, DivergenciaMesError, lerPlanilhaPlano, LeituraPlano, TIPOS_FORECAST } from "./shared/financeiro/budgetForecast";
 import { lerDimensoes } from "./shared/financeiro/dimensoes";
 import { abaDosGerenciais, lerValoresGerenciais } from "./shared/financeiro/valoresGerenciais";
+import { lerPedidosCompra, saldoAberto } from "./shared/financeiro/pedidosCompra";
 
-const TIPOS = ["budget", "forecast", "dimensoes", "gerenciais"] as const;
+const TIPOS = ["budget", "forecast", "dimensoes", "gerenciais", "pedidos"] as const;
 type TipoCarga = typeof TIPOS[number];
 type TipoPlano = "budget" | "forecast";
 const MAX_AVISOS = 50;
@@ -110,6 +111,35 @@ const SCHEMA_GERENCIAIS: TableField[] = [
     { name: "pedido", type: "STRING" },
     { name: "observacao", type: "STRING" },
     { name: "ativo", type: "STRING" },
+];
+
+const SCHEMA_PEDIDOS: TableField[] = [
+    ...colunasMeta,
+    { name: "linha", type: "INT64" },
+    { name: "filial", type: "STRING", mode: "REQUIRED" },
+    { name: "pedido", type: "STRING", mode: "REQUIRED" },
+    { name: "item", type: "STRING", mode: "REQUIRED" },
+    /** pedido + item (10 dígitos): mesma chave da coluna `pedido` do razão. */
+    { name: "chave_razao", type: "STRING" },
+    { name: "tipo_docto", type: "STRING" },
+    { name: "fornecedor", type: "STRING" },
+    { name: "loja", type: "STRING" },
+    { name: "razao_social", type: "STRING" },
+    { name: "produto", type: "STRING" },
+    { name: "descricao", type: "STRING" },
+    { name: "unidade", type: "STRING" },
+    { name: "quantidade", type: "NUMERIC" },
+    { name: "preco_unitario", type: "NUMERIC" },
+    { name: "valor_total", type: "NUMERIC" },
+    { name: "desconto", type: "NUMERIC" },
+    { name: "qtd_entregue", type: "NUMERIC" },
+    { name: "saldo_aberto", type: "NUMERIC" },
+    { name: "emissao", type: "DATE", mode: "REQUIRED" },
+    { name: "entrega", type: "DATE" },
+    { name: "residuo_eliminado", type: "BOOL" },
+    { name: "aprovacao", type: "STRING" },
+    /** Dígitos do CC Totvs (304101 = 3.0.4.101); casa com os dígitos de dim_centro_custo.cc_totvs. */
+    { name: "centro_custo", type: "STRING" },
 ];
 
 /** NUMERIC aceita até 9 casas; 6 evita lixo de ponto flutuante sem arredondar valores do plano. */
@@ -344,6 +374,34 @@ const carregarGerenciais = async (abas: Record<string, unknown[][]>, m: Meta) =>
     };
 };
 
+/** Pedidos de compra do Protheus: cada carga substitui a lista inteira (o arquivo traz todos os status). */
+const carregarPedidos = async (abas: Record<string, unknown[][]>, m: Meta) => {
+    let leitura;
+    try { leitura = lerPedidosCompra(Object.values(abas)[0] ?? []); } catch (e) { throw new HttpsError("invalid-argument", (e as Error).message); }
+    await carregarNaBronze({
+        tabela: "pedidos_compra", schema: SCHEMA_PEDIDOS, cargaId: m.cargaId, substituir: null,
+        criar: {
+            clustering: { fields: ["centro_custo", "fornecedor"] },
+            description: "Pedidos de compra do Protheus (lista inteira por carga). Liga ao razão por chave_razao = razao_totvs.pedido.",
+        },
+        linhas: leitura.itens.map(i => ({
+            ...meta(m), linha: i.linha, filial: i.filial, pedido: i.pedido, item: i.item, chave_razao: i.pedido + i.item,
+            tipo_docto: i.tipoDocto, fornecedor: i.fornecedor, loja: i.loja, razao_social: i.razaoSocial,
+            produto: i.produto, descricao: i.descricao || null, unidade: i.unidade,
+            quantidade: num(i.quantidade), preco_unitario: num(i.precoUnitario), valor_total: num(i.valorTotal),
+            desconto: num(i.desconto), qtd_entregue: num(i.qtdEntregue), saldo_aberto: num(saldoAberto(i)),
+            emissao: i.emissao, entrega: i.entrega, residuo_eliminado: i.residuoEliminado,
+            aprovacao: i.aprovacao, centro_custo: i.centroCusto || null,
+        })),
+    });
+    return {
+        itens: leitura.itens.length, pedidos: new Set(leitura.itens.map(i => i.filial + i.pedido)).size,
+        emissaoDe: leitura.emissaoDe, emissaoAte: leitura.emissaoAte, filiais: leitura.filiais,
+        valor: leitura.itens.reduce((s, i) => s + i.valorTotal, 0), saldo: leitura.itens.reduce((s, i) => s + saldoAberto(i), 0),
+        avisos: leitura.avisos.slice(0, MAX_AVISOS), totalAvisos: leitura.avisos.length,
+    };
+};
+
 // ---------------------------------------------------------------- callables
 
 export const finCarregarPlanilha = onCall(
@@ -369,7 +427,8 @@ export const finCarregarPlanilha = onCall(
             const abas = lerAbas(buffer);
             const resumo = tipo === "budget" || tipo === "forecast"
                 ? await carregarPlano(tipo, abas, m, dados)
-                : tipo === "dimensoes" ? await carregarDimensoes(abas, m) : await carregarGerenciais(abas, m);
+                : tipo === "dimensoes" ? await carregarDimensoes(abas, m)
+                : tipo === "pedidos" ? await carregarPedidos(abas, m) : await carregarGerenciais(abas, m);
             await cargaRef.update({ status: "concluida", concluidoEm: new Date().toISOString(), resumo });
             logger.info("finCarregarPlanilha: carga concluída", { cargaId, tipo });
             return { cargaId, tipo, ...resumo };

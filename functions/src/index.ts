@@ -554,4 +554,5 @@ export { finCarregarPlanilha, finDefinirVigente } from "./financeiroPlanilhas";
 export { finConsulta, finLancamentos } from "./financeiroConsulta";
 export { finDigitacaoListar, finMedicoesSalvar, finPrevisaoSalvar, finDigitacaoImportar } from "./financeiroDigitacao";
 export { finAssistentePerguntar, finAssistenteConversas, finAssistenteConversa, finAssistenteExcluir } from "./financeiroAssistente";
+export { finCompras, finComprasPrecos } from "./financeiroCompras";
 export { obrasReceitaPlano } from "./obrasFinanceiro";

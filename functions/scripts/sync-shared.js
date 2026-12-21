@@ -12,7 +12,7 @@ const files = [
         to: path.resolve(__dirname, '../src/shared/ccMaster.ts'),
     },
     // Leitores das planilhas financeiras: o código testado fica no portal (src/modules/financeiro/lib).
-    ...['planilha', 'historicoClassifier', 'razaoProtheus', 'budgetForecast', 'dimensoes', 'valoresGerenciais', 'digitacao', 'gerencialEngine', 'assistenteFerramentas', 'assistenteGrafico'].map(nome => ({
+    ...['planilha', 'historicoClassifier', 'razaoProtheus', 'budgetForecast', 'dimensoes', 'valoresGerenciais', 'digitacao', 'gerencialEngine', 'assistenteFerramentas', 'assistenteGrafico', 'pedidosCompra', 'compras', 'precos'].map(nome => ({
         from: path.resolve(__dirname, `../../src/modules/financeiro/lib/${nome}.ts`),
         to: path.resolve(__dirname, `../src/shared/financeiro/${nome}.ts`),
     })),

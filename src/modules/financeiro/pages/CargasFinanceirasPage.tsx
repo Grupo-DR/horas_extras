@@ -13,8 +13,9 @@ import { abaDoPlano, DivergenciaMesError, LeituraPlano, lerPlanilhaPlano, TIPOS_
 import { LeituraDimensoes, lerDimensoes } from '../lib/dimensoes';
 import { abaDosGerenciais, LeituraGerenciais, lerValoresGerenciais } from '../lib/valoresGerenciais';
 import { Linhas } from '../lib/planilha';
+import { LeituraPedidos, lerPedidosCompra, saldoAberto } from '../lib/pedidosCompra';
 
-type Fonte = 'razao' | 'budget' | 'forecast' | 'gerenciais' | 'dimensoes';
+type Fonte = 'razao' | 'budget' | 'forecast' | 'gerenciais' | 'dimensoes' | 'pedidos';
 
 const FONTES: { id: Fonte; label: string; arquivo: string; regra: string }[] = [
   { id: 'razao', label: 'Razão contábil', arquivo: 'o razão exportado do Protheus', regra: 'Substitui só as competências e filiais do arquivo.' },
@@ -22,13 +23,20 @@ const FONTES: { id: Fonte; label: string; arquivo: string; regra: string }[] = [
   { id: 'forecast', label: 'Forecast', arquivo: 'a planilha de Forecast do ano', regra: 'Cada envio vira uma nova revisão do tipo escolhido (3+9, 6+6...).' },
   { id: 'gerenciais', label: 'Valores gerenciais', arquivo: 'a planilha de valores fora do TOTVS', regra: 'Substitui só as competências do arquivo.' },
   { id: 'dimensoes', label: 'Dimensões', arquivo: 'a Planilha Dimensão (centros de custo e contas)', regra: 'Substitui as duas dimensões inteiras.' },
+  {
+    id: 'pedidos',
+    label: 'Pedidos de compra',
+    arquivo: 'a "Lista de Pedidos de Compras e Autorizações de Entregas" do Protheus (todos os status)',
+    regra: 'Substitui a lista inteira de pedidos: envie sempre o período completo (ex.: desde 01/2025).',
+  },
 ];
 
 type Leitura =
   | { fonte: 'razao'; dados: LeituraRazao }
   | { fonte: 'budget' | 'forecast'; dados: LeituraPlano }
   | { fonte: 'gerenciais'; dados: LeituraGerenciais }
-  | { fonte: 'dimensoes'; dados: LeituraDimensoes };
+  | { fonte: 'dimensoes'; dados: LeituraDimensoes }
+  | { fonte: 'pedidos'; dados: LeituraPedidos };
 
 interface CargaDoc {
   id: string;
@@ -39,7 +47,7 @@ interface CargaDoc {
   status: 'processando' | 'concluida' | 'erro';
   erro?: string;
   resumo?: {
-    lancamentos?: number; linhas?: number; centros?: number; contas?: number;
+    lancamentos?: number; linhas?: number; centros?: number; contas?: number; itens?: number; pedidos?: number;
     competencias?: string[]; nomeVersao?: string; ano?: number; totalAvisos?: number;
   };
 }
@@ -60,7 +68,7 @@ interface VersaoDoc {
 }
 
 const FILIAIS: Record<string, string> = { '0101': 'Construtora', '0201': 'Rental' };
-const ROTULO_TIPO: Record<string, string> = { razao: 'Razão', budget: 'Budget', forecast: 'Forecast', gerenciais: 'Gerenciais', dimensoes: 'Dimensões' };
+const ROTULO_TIPO: Record<string, string> = { razao: 'Razão', budget: 'Budget', forecast: 'Forecast', gerenciais: 'Gerenciais', dimensoes: 'Dimensões', pedidos: 'Pedidos de compra' };
 const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const int = (n: number) => n.toLocaleString('pt-BR');
 const competenciaBr = (c: string) => `${c.slice(5, 7)}/${c.slice(0, 4)}`;
@@ -92,6 +100,7 @@ const lerArquivo = async (fonte: Fonte, file: File): Promise<Leitura> => {
     if (!aba) throw new Error('Nenhuma aba com as colunas CUSTO, CONTA, DATA, HISTORICO, DEBITO e CREDITO.');
     return { fonte, dados: lerValoresGerenciais(abas[aba]) };
   }
+  if (fonte === 'pedidos') return { fonte, dados: lerPedidosCompra(Object.values(abas)[0] ?? []) };
   return { fonte, dados: lerDimensoes(abas) };
 };
 
@@ -179,6 +188,34 @@ const Previa: React.FC<{ leitura: Leitura; arquivo: File }> = ({ leitura, arquiv
       </>
     );
   }
+  if (leitura.fonte === 'pedidos') {
+    const d = leitura.dados;
+    const porAno = new Map<string, { n: number; pedidos: Set<string>; valor: number; saldo: number }>();
+    for (const i of d.itens) {
+      const ano = i.emissao.slice(0, 4);
+      const it = porAno.get(ano) ?? { n: 0, pedidos: new Set<string>(), valor: 0, saldo: 0 };
+      it.n++; it.pedidos.add(`${i.filial}${i.pedido}`); it.valor += i.valorTotal; it.saldo += saldoAberto(i);
+      porAno.set(ano, it);
+    }
+    const semDescricao = d.itens.filter(i => !i.descricao).length;
+    return (
+      <>
+        <Indicadores itens={[
+          ['Arquivo', arquivo.name], ['Itens', int(d.itens.length)],
+          ['Emissão', d.emissaoDe && d.emissaoAte ? `${dataBr(d.emissaoDe)} a ${dataBr(d.emissaoAte)}` : '—'], ['Avisos', int(d.avisos.length)],
+        ]} />
+        <Tabela cabecalho={['Ano de emissão', 'Pedidos', 'Itens', 'Valor pedido', 'Saldo em aberto']} direita={[1, 2, 3, 4]}
+          linhas={[...porAno.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([a, v]) => [a, int(v.pedidos.size), int(v.n), brl(v.valor), brl(v.saldo)])} />
+        {semDescricao > d.itens.length / 2 && (
+          <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            {int(semDescricao)} itens vieram sem descrição do produto. No Protheus, em "Qual Descr. Produto?", escolha a descrição do produto
+            (não "Compl. Produtos") para a aba Compras mostrar os nomes. Dá para carregar assim mesmo e reenviar depois.
+          </p>
+        )}
+        <Avisos avisos={d.avisos} />
+      </>
+    );
+  }
   if (leitura.fonte !== 'dimensoes') return null;
   const d = leitura.dados;
   const porTipo = new Map<string, number>();
@@ -207,6 +244,10 @@ const textoSubstituicao = (leitura: Leitura): React.ReactNode => {
     return <>Os valores gerenciais de <strong>{leitura.dados.competencias.map(competenciaBr).join(', ')}</strong> serão substituídos por este arquivo. Outros meses não mudam.</>;
   }
   if (leitura.fonte === 'dimensoes') return <>As dimensões de centros de custo e de contas serão substituídas inteiras por este arquivo.</>;
+  if (leitura.fonte === 'pedidos') {
+    return <>A lista de pedidos de compra do lakehouse será <strong>substituída inteira</strong> por este arquivo
+      (filiais {leitura.dados.filiais.join(', ')}). Pedidos que não estiverem no arquivo deixam de aparecer.</>;
+  }
   return null;
 };
 
@@ -510,6 +551,7 @@ export const CargasFinanceirasPage: React.FC = () => {
                   const conteudo = !r ? '—'
                     : r.nomeVersao ? `${r.ano} · ${r.nomeVersao} · ${int(r.linhas ?? 0)} linhas`
                     : r.centros !== undefined ? `${int(r.centros)} CCs · ${int(r.contas ?? 0)} contas`
+                    : r.itens !== undefined ? `${int(r.pedidos ?? 0)} pedidos · ${int(r.itens)} itens`
                     : r.competencias?.length ? `${competenciaBr(r.competencias[0])} a ${competenciaBr(r.competencias[r.competencias.length - 1])} · ${int(r.lancamentos ?? 0)} lanç.`
                     : '—';
                   return (

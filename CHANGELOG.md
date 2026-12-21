@@ -4,6 +4,25 @@ Todas as mudanças relevantes do DR Nexus, da mais nova para a mais antiga.
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões em [SemVer](https://semver.org/lang/pt-BR/). Regra completa: README, seção "Versionamento".
 
+## [1.17.0] - 2026-12-20
+
+### Adicionado
+- **Financeiro · Compras** (aba nova, mesmo acesso do módulo): pedidos de compra do Protheus ligados ao razão pela
+  chave pedido + item, que traz a conta contábil, o CC quando o pedido não tem e a descrição do produto
+  (Cloud Function `finCompras`).
+  - **Comprometido:** saldo em aberto por prazo de entrega (a vencer, até 30, 31 a 90 e mais de 90 dias),
+    aprovação, CC e fornecedor, com a lista de itens em aberto exportável para Excel.
+  - **Volume de compras:** valor pedido por mês, categoria (conta contábil), CC e fornecedor, com concentração dos
+    maiores e compras com empresas do grupo à parte.
+  - **Controle:** pedidos de regularização (entrega 2 ou mais dias antes da emissão), saldos parados há mais de
+    90 dias, bloqueados e reprovados, e saldo em aberto sem CC.
+  - **Preços:** último preço de cada produto contra a mediana dos 12 meses anteriores, variação e impacto anual;
+    histórico com gráfico, comparação entre fornecedores e lista de compras (Cloud Function `finComprasPrecos`).
+    Códigos com a mesma descrição sem o tamanho são somados, e preços com unidades divergentes ficam marcados.
+  - Filtros por regional, CC, terceiros ou empresas do grupo, e ano de emissão.
+- **Cargas Financeiras · Pedidos de compra:** carga da "Lista de Pedidos de Compras e Autorizações de Entregas" do
+  Protheus na tabela `pedidos_compra`; cada envio substitui a lista inteira.
+
 ## [1.16.0] - 2026-12-18
 
 ### Adicionado

@@ -37,6 +37,7 @@ Portal (páginas, chat) ◀──── finConsulta / finChat ◀─────
 | Forecast | `Fato Forecast AAAA.xlsx` | upload | revisões |
 | Dimensões | `Planilha Dimensão.xlsx` (Centro de Custo, Contas) | upload | quando mudar cadastro |
 | Previsão semanal | `Tabelas Medições.xlsm` (Tbl_Semanal) | upload agora; **lançamento no portal** na Frente 2 | semanal |
+| Pedidos de compra | Protheus: Compras → Relatórios → "Lista de Pedidos de Compras e Autorizações de Entregas" (todos os status, emissão desde 01/2025; em "Qual Descr. Produto?" escolher a descrição do produto) | upload | semanal / sob demanda |
 
 **Regra de substituição (idempotência):** cada carga substitui só o que o arquivo cobre.
 - Razão e valores gerenciais: substitui as **competências (meses) presentes no arquivo**, por filial.
@@ -44,6 +45,7 @@ Portal (páginas, chat) ◀──── finConsulta / finChat ◀─────
 - Budget / Forecast: substitui o **ano** do arquivo.
 - Dimensões: substitui a tabela inteira.
 - Previsão semanal: substitui as etapas presentes.
+- Pedidos de compra: substitui a lista inteira (o arquivo traz todos os pedidos do período, abertos e encerrados).
 
 Reenviar o mesmo arquivo dá o mesmo resultado; enviar um mês corrigido troca só aquele mês.
 
@@ -60,6 +62,13 @@ Toda tabela bronze tem as colunas de controle `_carga_id`, `_arquivo`, `_aba`, `
 | `budget`, `forecast` | MES, CC_DR, GRUPO, CONTA, DESCRICAO, TIPO, VALOR, CLASSE, ANO |
 | `dim_centro_custo` | CC_TOTVS, IDENTIFICACAO, CC_DR, TIPO_CC, STATUS, REGIONAL |
 | `dim_conta` | CONTA, DESCRICAO, GRUPO, TIPO_CONTA, TIPO_CONTA_2 |
+| `pedidos_compra` | filial, pedido (6), item (4), chave_razao (= pedido + item), fornecedor, loja, razao_social, produto, descricao, unidade, quantidade, preco_unitario, valor_total, desconto, qtd_entregue, saldo_aberto (0 se resíduo eliminado), emissao, entrega, residuo_eliminado, aprovacao (Liberado/Bloqueado/Reprovado), centro_custo (dígitos do CC Totvs: 304101 = 3.0.4.101) |
+
+**Pedidos × razão:** os lançamentos de nota fiscal do razão trazem `pedido` = pedido(6) + item(4) (ex.: `0471140001`),
+nas contas de custo (4.1.1, 4.1.2, 5.1.1). Na amostra de 2026, 88% do valor entregue casa com o razão, 99% dos itens
+casados caem numa só conta e o CC do pedido bate com o do razão em 98% dos casos. Daí a aba Compras tira:
+conta contábil do item (a de maior valor no razão), CC quando o pedido não tem, descrição (`COMPRA <descrição>`) e,
+para itens ainda sem nota, a conta mais usada do mesmo produto.
 
 ### 3.1 Razão contábil (Protheus) — confirmado com o arquivo de 23/11/2026
 
@@ -157,5 +166,6 @@ O custo relevante será o do chat (Gemini, por pergunta).
 | Carga das planilhas na bronze | Cloud Function `finCarregarPlanilha` (`fin-cargas/<tipo>/<carga>/`): `budget` e `forecast` substituem por `versao_id`; `dim_centro_custo` e `dim_conta` trocadas inteiras; `valores_gerenciais` substitui por competência | 1.8.0 |
 | Versões de Budget/Forecast | Firestore `fin_versoes` (fonte do catálogo) espelhado em `fin_bronze.plano_versoes`; Budget = ano + nome, Forecast = ano + tipo (3+9, 6+6 ou 9+3) + revisão automática; uma vigente por tipo e ano (`finDefinirVigente`) | 1.8.0 |
 | Medições de obra e previsões semanais dos engenheiros | Aba "Medições e Previsões" (`pages/DigitacaoPage.tsx`, regras em `lib/digitacao.ts`); Functions `finDigitacaoListar`, `finMedicoesSalvar`, `finPrevisaoSalvar` e `finDigitacaoImportar` (histórico da xlsm, só super admin). `finConsulta` calcula os impostos sobre as medições (regra 6.2) e os devolve no cenário 3 do fato, usado no modo Medição | 1.16.0 |
+| Pedidos de compra e aba Compras | Leitura `lib/pedidosCompra.ts`; carga tipo `pedidos` em `finCarregarPlanilha` (tabela `pedidos_compra`, troca inteira); consulta `finCompras` (`functions/src/financeiroCompras.ts`, liga ao razão pela chave pedido+item); cálculos em `lib/compras.ts`; tela `pages/ComprasPage.tsx` (Comprometido, Volume de compras, Controle). Seção Preços: `finComprasPrecos` (catálogo e histórico por produto), regras em `lib/precos.ts` — códigos com a mesma descrição sem o tamanho são somados, mediana dos 12 meses anteriores como referência, maior/menor > 4× = unidades divergentes; tela `pages/ComprasPrecos.tsx` | em validação |
 | Leitura das previsões nos relatórios (Semanal: comparativo × última etapa) | — | próximo |
 | Prata e ouro (SQL) | — | próximo |
