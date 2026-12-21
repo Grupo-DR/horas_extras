@@ -4,6 +4,14 @@ Todas as mudanças relevantes do DR Nexus, da mais nova para a mais antiga.
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões em [SemVer](https://semver.org/lang/pt-BR/). Regra completa: README, seção "Versionamento".
 
+## [1.17.1] - 2026-12-21
+
+### Corrigido
+- **Capital Humano · horas extras vazias no dia 21:** o painel abria na competência que acabou de começar, ainda sem
+  eventos no TOTVS, e a lista de anos (montada só com os dados carregados) ficava vazia, prendendo o filtro no ano
+  novo; ao trocar o mês o painel consultava 2027. A lista de anos agora vai de 2025 até o ano da competência
+  vigente, e, se a primeira consulta ao abrir vier vazia, o painel recua uma vez para a competência anterior.
+
 ## [1.17.0] - 2026-12-20
 
 ### Adicionado

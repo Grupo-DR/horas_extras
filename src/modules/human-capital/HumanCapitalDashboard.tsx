@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { fetchOvertimeDataWithMeta, TotvsIntegrationError } from '@/src/modules/human-capital/services/totvs';
 import Dashboard from '@/src/modules/human-capital/components/Dashboard';
@@ -198,10 +198,22 @@ const TotvsBlockingState: React.FC<{
  * Antes o painel abria sempre em janeiro/2026, com uma consulta vazia ao TOTVS
  * a cada abertura antes de o usuário escolher o período.
  */
-const getInitialFilters = (): FilterState => {
+const getCurrentCompetency = (): string => {
   const now = new Date();
   const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const competency = getPlanningCompetency(todayKey);
+  return getPlanningCompetency(todayKey);
+};
+
+/** Competência AAAA-MM anterior, ex.: 2027-01 -> 2026-12. */
+const getPreviousCompetency = (competency: string): string => {
+  const [year, month] = competency.split('-').map(Number);
+  return month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, '0')}`;
+};
+
+/** Primeiro ano com dados do TOTVS no portal (ver DEFAULT_CONFIG). */
+const FIRST_DATA_YEAR = 2025;
+
+const getFiltersForCompetency = (competency: string): FilterState => {
   const { start, end } = getCompetencyRange(competency);
   const [year, month] = competency.split('-');
   return {
@@ -217,6 +229,8 @@ const getInitialFilters = (): FilterState => {
     dateMode: 'PAYROLL'
   };
 };
+
+const getInitialFilters = (): FilterState => getFiltersForCompetency(getCurrentCompetency());
 
 const normalizeDateMode = (mode: FilterState['dateMode']): 'PAYROLL' | 'ANNUAL' | 'CUSTOM' =>
   mode === 'ANNUAL' || mode === 'CUSTOM' ? mode : 'PAYROLL';
@@ -279,6 +293,8 @@ const HumanCapitalDashboard: React.FC = () => {
   // Inicializa filtros com função helper
   // Inicializa filtros com função helper
   const [filters, setFilters] = useState<FilterState>(getInitialFilters());
+  /** Já houve a primeira consulta (com o recuo automático, se a competência vigente veio vazia). */
+  const emptyFallbackDoneRef = useRef(false);
 
   useEffect(() => {
     if (!isProfileLoading) {
@@ -347,6 +363,25 @@ const HumanCapitalDashboard: React.FC = () => {
 
     try {
       const result = await fetchOvertimeDataWithMeta(apiConfig);
+
+      // Nos primeiros dias de uma competência o TOTVS ainda não tem eventos
+      // (no dia 21 a consulta volta vazia). Na primeira abertura, em vez de
+      // mostrar o painel vazio, recua uma vez para a competência anterior.
+      if (result.meta.status === 'EMPTY' && !emptyFallbackDoneRef.current) {
+        emptyFallbackDoneRef.current = true;
+        const current = getFiltersForCompetency(getCurrentCompetency());
+        if (
+          normalizeDateMode(filters.dateMode) === 'PAYROLL' &&
+          filters.startDate === current.startDate &&
+          filters.endDate === current.endDate
+        ) {
+          const previous = getFiltersForCompetency(getPreviousCompetency(getCurrentCompetency()));
+          setFilters(prev => ({ ...prev, startDate: previous.startDate, endDate: previous.endDate, year: previous.year, month: previous.month }));
+          return;
+        }
+      }
+      emptyFallbackDoneRef.current = true;
+
       setData(result.data);
       setTotvsMeta(result.meta);
       setStatus(result.meta.status === 'EMPTY' ? 'empty' : 'success');
@@ -535,6 +570,12 @@ const HumanCapitalDashboard: React.FC = () => {
     const years = new Set<string>();
     const regionals = new Set<string>();
 
+    // Os anos não podem depender só dos dados carregados: quando a consulta
+    // volta vazia a lista ficava vazia e o usuário não conseguia sair do ano.
+    const lastYear = Number(getCurrentCompetency().split('-')[0]);
+    for (let y = FIRST_DATA_YEAR; y <= lastYear; y += 1) years.add(String(y));
+    if (filters.year) years.add(filters.year);
+
     const normalizeRoleStr = (s?: string) => s ? s.trim().replace(/\s+/g, ' ') : '';
 
     scopedData.forEach(item => {
@@ -564,7 +605,7 @@ const HumanCapitalDashboard: React.FC = () => {
       years: Array.from(years).sort().reverse(),
       regionals: Array.from(regionals).sort()
     };
-  }, [scopedData, headcountRecords]);
+  }, [scopedData, headcountRecords, filters.year]);
 
   const filteredData = useMemo(() => {
     return scopedData.filter(item => {
