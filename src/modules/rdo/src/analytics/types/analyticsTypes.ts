@@ -105,6 +105,10 @@ export interface DimensionItem {
   iStart?: string;
   /** Data de fim do recurso no projeto (i_end, ISO 8601 'YYYY-MM-DD') */
   iEnd?: string;
+  /** MANUAL = cadastrado na tela de Validação; ausente = veio da planilha. */
+  origem?: 'IMPORTADO' | 'MANUAL';
+  /** Quando o item foi criado ou aditivado na tela (ISO 8601). */
+  ajustadoEm?: string;
 }
 
 // ---------------------------------------------------------------------------

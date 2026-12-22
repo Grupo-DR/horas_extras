@@ -661,10 +661,14 @@ export function buildMonthlyResourceFacts(
   const warnings: string[] = [];
   const facts: MonthlyResourceFact[] = [];
 
-  // Meses a processar
+  // Meses a processar: os do plano das dimensões e também os que têm RDO. Antes eram só os do
+  // plano, e os RDOs lançados depois do último mês da planilha não apareciam no realizado.
   const targetMonths = monthKeys?.length
     ? monthKeys
-    : dimensions.months.map(m => m.monthKey);
+    : Array.from(new Set([
+        ...dimensions.months.map(m => m.monthKey),
+        ...rdos.map(r => getMonthKeyFromDateString(r.date)),
+      ])).filter(k => /^\d{4}-\d{2}$/.test(k)).sort();
 
   if (targetMonths.length === 0) {
     warnings.push('Nenhum mês detectado nas dimensões — nenhum fato gerado.');
@@ -740,7 +744,9 @@ export function buildMonthlyResourceFacts(
       }
       const realizedAverageQty = appointmentDays / safeDenominator;
 
-      if (rdoAppointments.has(rdoKey)) matchedRdoKeys.add(rdoKey);
+      // Só conta como cruzado se houve apontamento dentro da vigência do item; fora dela o
+      // apontamento aparece abaixo como realizado fora do planejamento (antes sumia).
+      if (appointmentDays > 0) matchedRdoKeys.add(rdoKey);
 
       // sourceGroup da dimensão
       const sourceGroup: ResourceSourceGroup =
@@ -800,11 +806,12 @@ export function buildMonthlyResourceFacts(
 
       const realizedAverageQty = dateDays.size / safeDenominator;
 
-      // Tenta detectar o grupo pelo nome (heurística simples)
-      const group: DimensionGroup = 'OTHER';
+      // Grupo do item da dimensão com o mesmo nome (apontado fora da vigência); senão, OTHER.
+      const dimMatch = findDimensionItemForRdoItem(normName, dimItems);
+      const group: DimensionGroup = dimMatch?.group ?? 'OTHER';
 
       // HH real
-      const sourceGroup: ResourceSourceGroup = 'WORKFORCE'; // default
+      const sourceGroup: ResourceSourceGroup = dimMatch?.group === 'EQUIP' ? 'EQUIPMENT' : 'WORKFORCE';
       const realHH = calculateRealHH(
         monthRdos, normName, sourceGroup, holidays, warnings
       );

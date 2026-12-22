@@ -37,6 +37,7 @@ import { Project, Team, RDOData, HistogramItem } from "../types";
 import {
   DimensionStoredRecord,
   DimensionImportResult,
+  DimensionItem,
   CompositionAIExtractionResult,
 } from "../src/analytics/types/analyticsTypes";
 
@@ -259,6 +260,19 @@ export const getDimensions = async (
     const snap = await getDoc(doc(db, COLLECTIONS.DIMENSIONS, projectId));
     return snap.exists() ? (snap.data() as DimensionStoredRecord) : null;
   });
+
+/** Substitui só os itens das dimensões de uma obra (aditivos e itens novos da tela de Validação). */
+export const saveDimensionItems = async (projectId: string, items: DimensionItem[]): Promise<void> =>
+  withFirestoreError("salvar os recursos das dimensões", () =>
+    setDoc(
+      doc(db, COLLECTIONS.DIMENSIONS, projectId),
+      { items: stripUndefined(items), updatedAt: new Date().toISOString() },
+      { merge: true }
+    )
+  );
+
+/** Firestore recusa campos undefined. */
+const stripUndefined = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 
 /** Remove as dimensões de uma obra. */
 export const deleteDimensions = async (projectId: string): Promise<void> =>

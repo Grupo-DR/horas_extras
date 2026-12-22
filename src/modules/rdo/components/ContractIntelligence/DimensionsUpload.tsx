@@ -4,6 +4,7 @@ import { Project } from '../../types';
 import { DimensionImportResult, DimensionGroup } from '../../src/analytics/types/analyticsTypes';
 import { parseDimensionsExcel } from '../../src/analytics/parsers/dimensionsParser';
 import { saveDimensions, getDimensions, deleteDimensions } from '../../services/firestoreService';
+import { temAjustesManuais } from '../../utils/dimensionAdjustments';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -131,6 +132,12 @@ export function DimensionsUpload({ selectedProject, onDimensionsSaved }: Dimensi
     setIsSaving(true);
     setSaveStatus('idle');
     try {
+      // Aditivos e recursos cadastrados na tela de Validação são substituídos pela planilha nova.
+      const atual = await getDimensions(selectedProject.id);
+      if (temAjustesManuais(atual?.items) &&
+          !confirm('Esta obra tem aditivos ou recursos cadastrados na tela de Validação. Salvar a planilha nova substitui esses ajustes. Continuar?')) {
+        return;
+      }
       await saveDimensions(selectedProject.id, result);
       setSaveStatus('success');
       setSaveMessage('Dimensões salvas com sucesso!');

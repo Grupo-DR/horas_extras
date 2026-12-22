@@ -14,12 +14,13 @@ import {
 } from 'lucide-react';
 
 import { Project, RDOData, Team } from '../../types';
-import { getDimensions, getCompositions } from '../../services/firestoreService';
+import { getDimensions, getCompositions, saveDimensionItems } from '../../services/firestoreService';
+import { useCanWriteRdo } from '../../hooks/useCanWriteRdo';
 import { generateUUID } from '../../utils';
 import { flattenActiveVersionServices } from '../../utils/priceTableVersioning';
 
 import {
-  DimensionImportResult, CompositionImportResult,
+  DimensionImportResult, DimensionItem, CompositionImportResult,
   MeasurementFact, ProductivityFact, OccurrenceFact, IdlenessFact,
   CompactSummary
 } from '../../src/analytics/types/analyticsTypes';
@@ -195,6 +196,8 @@ export default function ContractIntelligencePage({
 
   // Dimensões dinâmicas por projeto
   const [dimensions, setDimensions] = useState<DimensionImportResult | null>(null);
+  /** Obra a que `dimensions` pertence (durante a troca de obra ainda pode ser a anterior). */
+  const [dimensionsProjectId, setDimensionsProjectId] = useState<string | null>(null);
 
   // Estados dos Fatos
   const [resourceFacts, setResourceFacts] = useState<MonthlyResourceFact[]>([]);
@@ -286,8 +289,11 @@ export default function ContractIntelligencePage({
           months, totalRows: stored.items.length, successCount: stored.items.length,
           errorCount: 0, errors: [], warnings: [], importedAt: stored.updatedAt,
         };
-        setDimensions(dimResult);
       }
+      // Sempre grava (inclusive null): antes, ao trocar para uma obra sem dimensões, a tela
+      // continuava mostrando as dimensões e os recursos da obra anterior.
+      setDimensions(dimResult);
+      setDimensionsProjectId(selectedProject.id);
 
       const issues: ValidationItem[] = [];
       const addWarning = (msg: string, mod: ValidationItem['module']) => {
@@ -307,6 +313,7 @@ export default function ContractIntelligencePage({
         const okFacts = facts.filter(f => f.status === 'PLANEJADO_E_REALIZADO' || f.status === 'PLANEJADO_SEM_REALIZADO').length;
         if (okFacts > 0) addSuccess(`Foram classificados e validados ${okFacts} apontamentos de recursos de mão de obra e equipamentos.`, 'RECURSOS');
       } else {
+        setResourceFacts([]);
         issues.push({ id: generateUUID(), type: 'info', title: 'Dimensões Ausentes', description: 'A planilha de dimensões da obra não foi importada. A aba de Recursos estará vazia.', module: 'RECURSOS' });
       }
 
@@ -337,6 +344,10 @@ export default function ContractIntelligencePage({
         setIdlenessFacts(iRes.facts);
         iRes.warnings.forEach(w => addWarning(w, 'IMPRODUTIVIDADE'));
       } else {
+        setMeasureFacts([]);
+        setProdFacts([]);
+        setOccurrenceFacts([]);
+        setIdlenessFacts([]);
         issues.push({ id: generateUUID(), type: 'info', title: 'Sem RDOs', description: 'Nenhum RDO encontrado para gerar medição e ocorrências.', module: 'GERAL' });
       }
 
@@ -352,6 +363,18 @@ export default function ContractIntelligencePage({
   useEffect(() => {
     runEngines();
   }, [runEngines]);
+
+  // Aditivo / novo recurso na tabela de equivalências: grava os itens e recalcula os fatos.
+  const canWriteDimensions = useCanWriteRdo();
+  const handleSaveDimensionItems = useCallback(async (items: DimensionItem[]) => {
+    if (!selectedProject) return;
+    if (dimensionsProjectId !== selectedProject.id) {
+      throw new Error('As dimensões desta obra ainda estão carregando. Aguarde e tente de novo.');
+    }
+    await saveDimensionItems(selectedProject.id, items);
+    toast.success('Recursos das dimensões atualizados.');
+    await runEngines();
+  }, [selectedProject, runEngines, dimensionsProjectId]);
 
   // Aplicação de filtros globais
   const applyFilters = useCallback(<T extends { date: string, teamId?: string }>(facts: T[]) => {
@@ -588,10 +611,16 @@ export default function ContractIntelligencePage({
             </div>
           ) }
 
-          {activeTab === 'VALIDACAO' && <ValidationCenter issues={validationIssues} dimensions={dimensions?.items} />}
+          {activeTab === 'VALIDACAO' && (
+            <ValidationCenter
+              issues={validationIssues}
+              dimensions={dimensionsProjectId === selectedProject.id ? dimensions?.items : []}
+              onSaveDimensions={canWriteDimensions && dimensionsProjectId === selectedProject.id ? handleSaveDimensionItems : undefined}
+            />
+          )}
           
           {activeTab === 'RECURSOS' && (
-             dimensions ? (
+             dimensions && dimensionsProjectId === selectedProject.id ? (
                <div className="flex flex-col gap-4">
                  <div className="flex gap-2 p-1 bg-white rounded-lg w-fit border border-slate-200">
                    <button

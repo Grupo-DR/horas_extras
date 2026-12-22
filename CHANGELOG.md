@@ -4,6 +4,36 @@ Todas as mudanças relevantes do DR Nexus, da mais nova para a mais antiga.
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões em [SemVer](https://semver.org/lang/pt-BR/). Regra completa: README, seção "Versionamento".
 
+## [1.18.0] - 2026-12-21
+
+### Adicionado
+- **Obras · Indicadores (nova aba, calculada a partir dos RDOs)**, com filtros de regional, obra e período:
+  - **01 RDOs por mês:** RDOs lançados, dias trabalhados e dias úteis (seg–sex) sem RDO enquanto a obra lança RDO.
+  - **02 Pluviometria:** chuva por dia ou por mês, com linha da média.
+  - **03 Clima:** dias de obra por tipo de clima, manhã, tarde e total.
+  - **04 Impactos:** quantidade e horas por classificação e por responsabilidade.
+  - **05 Efetivo de pessoas e equipamentos:** média e pico por mês; tabelas de orçado × real por função e por
+    equipamento (quantidade, R$ orçado, R$ real e gap), com o orçado vindo das dimensões da Inteligência Contratual.
+  - **06 Horas/homem e performance:** HH por mês com a linha de performance e a meta; performance = horas líquidas
+    (sem 1 h de almoço) de pessoas e equipamentos menos as horas paradas em impactos; custo da improdutividade
+    (mão de obra e equipamentos); por função, HH orçadas, reais, de impacto, R$ de impacto e performance.
+  - Verde e vermelho (com ícone e texto) em todos os cards e tabelas; tabelas mostram o top 5 e abrem o resto com
+    rolagem interna.
+- **Inteligência Contratual · Validação:** "Aditivo" (mais prazo e nova quantidade a partir de um mês) e "Novo
+  recurso" (podendo reaproveitar os valores de outro) direto na tabela de equivalências. Reimportar a planilha de
+  dimensões avisa antes de substituir esses ajustes.
+
+### Alterado
+- **Inteligência Contratual · Validação:** a tabela de equivalências vem primeiro; os alertas ficam abaixo,
+  recolhidos, com botão para expandir.
+
+### Corrigido
+- **Inteligência Contratual · Recursos:** a matriz parava no último mês do plano das dimensões (ex.: julho) mesmo
+  com RDOs até dezembro; agora vai até o último mês com RDO, e apontamentos fora da vigência do item aparecem no
+  grupo certo.
+- **Inteligência Contratual:** ao trocar de obra, os recursos da obra anterior continuavam na tela (e podiam ser
+  salvos na obra errada) quando a nova obra não tinha dimensões ou RDOs.
+
 ## [1.17.1] - 2026-12-21
 
 ### Corrigido
