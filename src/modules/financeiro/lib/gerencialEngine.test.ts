@@ -90,6 +90,18 @@ describe('gerencialEngine', () => {
 
     // Evolução mensal tem Janeiro, Fevereiro e Total
     expect(res.monthly.map(m => m.label)).toEqual(['Janeiro', 'Fevereiro', 'Total']);
+
+    // DRE mês a mês tem colunas Janeiro, Fevereiro e Total, e o Total bate centavo a centavo com a DRE por regional
+    expect(res.dreMensal.columns).toEqual(['Janeiro', 'Fevereiro', 'Total']);
+    expect(res.dreMensal.meses).toEqual([1, 2]);
+    expect(res.dreMensal.kpiCells[0]).toMatchObject({ comp: 1000, real: 1100 }); // Janeiro
+    expect(res.dreMensal.kpiCells[1]).toMatchObject({ comp: 500, real: null });  // Fevereiro
+    expect(res.dreMensal.kpiCells[2]).toEqual(res.dre.kpiCells[3]);              // Total igual
+    const custoMensal = res.dreMensal.groups.find(g => g.grupo === '02. CUSTO DIRETO')!;
+    expect(custoMensal.cells[0]).toMatchObject({ comp: -700, real: -750 });      // Janeiro
+    expect(custoMensal.cells[1]).toMatchObject({ comp: -400, real: null });      // Fevereiro
+    expect(custoMensal.cells[2]).toEqual(custoGroup.cells[3]);                   // Total igual
+    expect(res.dreMensal.totalCells[2]).toEqual(res.dre.totalCells[3]);          // Total Gerencial igual
   });
 
   it('switches to Receita/Medições and uses Medição account when receitaBase=medicao', () => {

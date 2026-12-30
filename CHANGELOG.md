@@ -4,6 +4,15 @@ Todas as mudanças relevantes do DR Nexus, da mais nova para a mais antiga.
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões em [SemVer](https://semver.org/lang/pt-BR/). Regra completa: README, seção "Versionamento".
 
+## [1.19.0] - 2026-12-29
+
+### Adicionado
+- **Financeiro · Visão Gerencial: Demonstrativos Financeiros Gerenciais · Mês a Mês** — nova tabela logo abaixo do
+  demonstrativo por regional, com a mesma estrutura (Receita Bruta / Medição ou Faturamento, expansão
+  `Grupo → Descrição → Conta` e `Total Gerencial`) aberta coluna a coluna por mês ativo + `Total`, respeitando
+  todos os filtros da tela. Inclui alternador `Budget/Forecast × Real` / `Só Real`, abertura de lançamentos ao
+  clicar na conta e exportação para Excel alocando cada lançamento na coluna do respectivo mês.
+
 ## [1.18.0] - 2026-12-21
 
 ### Adicionado

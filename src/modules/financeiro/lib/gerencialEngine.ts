@@ -360,6 +360,8 @@ export interface DreGroupRow {
 
 export interface DreGerencialResult {
   columns: string[];
+  /** Quando as colunas representam meses (1..12), traz o número do mês de cada coluna (exceto Total). */
+  meses?: number[];
   kpiLabel: string;
   kpiCells: DreCell[];
   /** Contas que formam a linha de receita (só na exportação, para abrir as notas de cliente). */
@@ -405,6 +407,8 @@ export interface DashboardGerencialSnapshot {
   exportacao: ExportacaoLancamentos;
   monthly: MonthlyEvolutionRow[];
   dre: DreGerencialResult;
+  /** Mesmo demonstrativo de `dre`, aberto mês a mês (colunas por mês ativo + Total). */
+  dreMensal: DreGerencialResult;
   options: {
     anos: number[];
     tipoCC: string[];
@@ -959,19 +963,6 @@ export const computeDashboardGerencial = (
 
   const valorComp = (m: Metrics) => (tipo === 'Forecast' ? m.fTot : m.bTot);
 
-  const makeRowCells = (keys: number[]): DreCell[] =>
-    dreCols.map(col => {
-      const m = calcMetrics(Tof(keys, col.idx));
-      const comp = valorComp(m);
-      const real = m.rTot;
-      return {
-        comp,
-        real,
-        result: div(real, comp),
-        tone: toneOfDesvio(real, comp),
-      };
-    });
-
   const allK: number[] = [];
   const keysOK: number[] = [];
   for (let k = 0; k < NK; k++) {
@@ -989,69 +980,146 @@ export const computeDashboardGerencial = (
   const kpiLabel =
     filters.receitaBase === 'medicao' ? 'Receita Bruta / Medição' : 'Receita Bruta / Faturamento';
 
-  const kpiCells: DreCell[] = dreCols.map(col => {
-    const a = valorComp(calcMetrics(Tof(kRB, col.idx)));
-    const b = calcMetrics(Tof(kRealRec, col.idx)).rTot;
-    return {
-      comp: a,
-      real: b,
-      result: div(b, a),
-      tone: toneOfDesvio(b, a),
-    };
-  });
+  /** Monta um demonstrativo completo (KPI topo + Grupo → Descrição → Conta + Total) para qualquer conjunto de colunas. */
+  const buildDreResult = <TCol>(
+    cols: { col: TCol | null; title: string }[],
+    tof: (keys: number[], col: TCol | null) => Float64Array | null,
+    mesesCols?: number[]
+  ): DreGerencialResult => {
+    const makeRowCells = (keys: number[]): DreCell[] =>
+      cols.map(({ col }) => {
+        const m = calcMetrics(tof(keys, col));
+        const comp = valorComp(m);
+        const real = m.rTot;
+        return {
+          comp,
+          real,
+          result: div(real, comp),
+          tone: toneOfDesvio(real, comp),
+        };
+      });
 
-  const kpiContas: DreAccountRow[] = Array.from(new Set([...kRB, ...kRealRec]))
-    .filter(k => {
-      const m = calcMetrics(Tof([k], null));
-      return !isB(valorComp(m)) || !isB(m.rTot);
-    })
-    .sort((a, b) => cmpText(K[a].conta, K[b].conta))
-    .map(k => ({ conta: K[k].conta || '(Conta não informada)', cells: makeRowCells([k]) }));
-
-  // Hierarquia Grupo > Descrição > Conta (excluindo Receita Bruta/Medição que já estão na linha KPI)
-  const activeLines: number[] = [];
-  for (const k of keysOK) {
-    const m = calcMetrics(Tof([k], null));
-    if (!isB(valorComp(m)) || !isB(m.rTot)) activeLines.push(k);
-  }
-
-  const groupMap = new Map<string, Map<string, number[]>>();
-  for (const k of activeLines) {
-    const gName = K[k].grupo ?? '(Sem grupo)';
-    if (grupoExcl(gName)) continue;
-    const dName = K[k].desc ?? '(Sem descrição)';
-    let descMap = groupMap.get(gName);
-    if (!descMap) {
-      descMap = new Map();
-      groupMap.set(gName, descMap);
-    }
-    const list = descMap.get(dName) ?? [];
-    list.push(k);
-    descMap.set(dName, list);
-  }
-
-  const groups: DreGroupRow[] = Array.from(groupMap.entries())
-    .sort((a, b) => cmpText(a[0], b[0]))
-    .map(([grupo, descMap]) => {
-      const gKeys = keysOK.filter(k => (K[k].grupo ?? '(Sem grupo)') === grupo);
-      const descs: DreDescRow[] = Array.from(descMap.entries())
-        .sort((a, b) => cmpText(a[0], b[0]))
-        .map(([desc, contasIdx]) => {
-          const dKeys = keysOK.filter(
-            k => (K[k].grupo ?? '(Sem grupo)') === grupo && (K[k].desc ?? '(Sem descrição)') === desc
-          );
-          const contas: DreAccountRow[] = [...contasIdx]
-            .sort((a, b) => cmpText(K[a].conta, K[b].conta))
-            .map(k => ({
-              conta: K[k].conta || '(Conta não informada)',
-              cells: makeRowCells([k]),
-            }));
-          return { desc, cells: makeRowCells(dKeys), contas };
-        });
-      return { grupo, cells: makeRowCells(gKeys), descs };
+    const kpiCells: DreCell[] = cols.map(({ col }) => {
+      const a = valorComp(calcMetrics(tof(kRB, col)));
+      const b = calcMetrics(tof(kRealRec, col)).rTot;
+      return {
+        comp: a,
+        real: b,
+        result: div(b, a),
+        tone: toneOfDesvio(b, a),
+      };
     });
 
-  const totalCells = makeRowCells(keysOK);
+    const kpiContas: DreAccountRow[] = Array.from(new Set([...kRB, ...kRealRec]))
+      .filter(k => {
+        const m = calcMetrics(tof([k], null));
+        return !isB(valorComp(m)) || !isB(m.rTot);
+      })
+      .sort((a, b) => cmpText(K[a].conta, K[b].conta))
+      .map(k => ({ conta: K[k].conta || '(Conta não informada)', cells: makeRowCells([k]) }));
+
+    // Hierarquia Grupo > Descrição > Conta (excluindo Receita Bruta/Medição que já estão na linha KPI)
+    const activeLines: number[] = [];
+    for (const k of keysOK) {
+      const m = calcMetrics(tof([k], null));
+      if (!isB(valorComp(m)) || !isB(m.rTot)) activeLines.push(k);
+    }
+
+    const groupMap = new Map<string, Map<string, number[]>>();
+    for (const k of activeLines) {
+      const gName = K[k].grupo ?? '(Sem grupo)';
+      if (grupoExcl(gName)) continue;
+      const dName = K[k].desc ?? '(Sem descrição)';
+      let descMap = groupMap.get(gName);
+      if (!descMap) {
+        descMap = new Map();
+        groupMap.set(gName, descMap);
+      }
+      const list = descMap.get(dName) ?? [];
+      list.push(k);
+      descMap.set(dName, list);
+    }
+
+    const groups: DreGroupRow[] = Array.from(groupMap.entries())
+      .sort((a, b) => cmpText(a[0], b[0]))
+      .map(([grupo, descMap]) => {
+        const gKeys = keysOK.filter(k => (K[k].grupo ?? '(Sem grupo)') === grupo);
+        const descs: DreDescRow[] = Array.from(descMap.entries())
+          .sort((a, b) => cmpText(a[0], b[0]))
+          .map(([desc, contasIdx]) => {
+            const dKeys = keysOK.filter(
+              k => (K[k].grupo ?? '(Sem grupo)') === grupo && (K[k].desc ?? '(Sem descrição)') === desc
+            );
+            const contas: DreAccountRow[] = [...contasIdx]
+              .sort((a, b) => cmpText(K[a].conta, K[b].conta))
+              .map(k => ({
+                conta: K[k].conta || '(Conta não informada)',
+                cells: makeRowCells([k]),
+              }));
+            return { desc, cells: makeRowCells(dKeys), contas };
+          });
+        return { grupo, cells: makeRowCells(gKeys), descs };
+      });
+
+    const totalCells = makeRowCells(keysOK);
+
+    return {
+      columns: cols.map(c => c.title),
+      ...(mesesCols ? { meses: mesesCols } : {}),
+      kpiLabel,
+      kpiCells,
+      kpiContas,
+      groups,
+      totalCells,
+    };
+  };
+
+  const dre = buildDreResult<number[]>(
+    dreCols.map(c => ({ col: c.idx, title: c.title })),
+    Tof
+  );
+
+  // ── 3b. Demonstrativo mês a mês (mesma estrutura de `dre`, com colunas por mês ativo + Total)
+  const byContaMes = aggregate((i, k) => k * 100 + (fa.m[i] % 100), true);
+
+  const TofMes = (keys: number[], mo: number | null): Float64Array | null => {
+    const list: Float64Array[] = [];
+    for (const k of keys) {
+      if (mo !== null) {
+        const t = byContaMes.get(k * 100 + mo);
+        if (t) list.push(t);
+      } else {
+        for (let m = 1; m <= 12; m++) {
+          const t = byContaMes.get(k * 100 + m);
+          if (t) list.push(t);
+        }
+      }
+    }
+    return list.length > 0 ? sumT(list) : null;
+  };
+
+  const activeDreMonths: number[] = [];
+  for (let mo = 1; mo <= 12; mo++) {
+    if (mesesFilter && !mesesFilter.has(mo)) continue;
+    let hasData = false;
+    for (const k of allK) {
+      const t = byContaMes.get(k * 100 + mo);
+      if (!t) continue;
+      const m = calcMetrics(t);
+      if (!isB(valorComp(m)) || !isB(m.rTot)) {
+        hasData = true;
+        break;
+      }
+    }
+    if (hasData) activeDreMonths.push(mo);
+  }
+
+  const dreMensalCols: { col: number | null; title: string }[] = [
+    ...activeDreMonths.map(mo => ({ col: mo, title: MESES_PT[mo - 1] })),
+    { col: null, title: 'Total' },
+  ];
+
+  const dreMensal = buildDreResult<number>(dreMensalCols, TofMes, activeDreMonths);
 
   // ── 4. Estrutura de custos: diretos e indiretos (obras) × despesas administrativas (Sede)
   type CatLinha = 'FAT' | 'IMP' | CategoriaCusto;
@@ -1235,14 +1303,8 @@ export const computeDashboardGerencial = (
     rankingTotal: linhaRanking('Total', null, mAll),
     exportacao,
     monthly,
-    dre: {
-      columns: dreCols.map(c => c.title),
-      kpiLabel,
-      kpiCells,
-      kpiContas,
-      groups,
-      totalCells,
-    },
+    dre,
+    dreMensal,
     options: {
       anos: anosOptions,
       tipoCC: tipoCCOptions,

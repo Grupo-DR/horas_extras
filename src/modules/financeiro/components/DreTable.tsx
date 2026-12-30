@@ -7,6 +7,7 @@ import {
   ComparativoGerencial,
   DashboardGerencialSnapshot,
   DreCell,
+  DreGerencialResult,
   DreGroupRow,
   FinConsultaPayload,
   fmtBrl,
@@ -35,14 +36,22 @@ const DreCellsFragment: React.FC<{
   /** Linha de faturamento das mesmas colunas (base da análise vertical). */
   base: DreCell[];
   detalhado?: boolean;
+  soReal?: boolean;
   isTotalRow?: boolean;
-}> = ({ cells, base, detalhado, isTotalRow }) => (
+}> = ({ cells, base, detalhado, soReal, isTotalRow }) => (
   <>
     {cells.map((cell, idx) => {
       const isLast = idx === cells.length - 1;
       const colBg = isLast ? (isTotalRow ? 'bg-[#0b1d4f]/10' : 'bg-slate-50/70') : '';
       const td = 'whitespace-nowrap px-2.5 py-2 text-right text-xs tabular-nums';
       const realCls = isTotalRow ? 'font-bold text-slate-900' : 'font-medium text-slate-800';
+      if (soReal) {
+        return (
+          <td key={idx} className={`border-l border-slate-200/70 ${td} ${realCls} ${colBg}`}>
+            {fmtBrl(cell.real)}
+          </td>
+        );
+      }
       const ratio = (
         <td className={`whitespace-nowrap px-2 py-2 text-right text-xs tabular-nums ${colBg}`}>
           {cell.result !== null ? <span className={`${PILL} ${TONE_PILL[cell.tone]}`}>{fmtPct(cell.result, 0)}</span> : vazio}
@@ -87,19 +96,23 @@ interface DreTableProps {
   titulo: string;
   subtitulo?: React.ReactNode;
   snapshot: DashboardGerencialSnapshot;
+  /** Demonstrativo a renderizar (padrão: `snapshot.dre`). Ex.: `snapshot.dreMensal` para visão mês a mês. */
+  dre?: DreGerencialResult;
   payload: FinConsultaPayload;
   tipo: ComparativoGerencial;
   anos: number[];
   meses: number[];
   /** Prefixo do arquivo exportado. */
   arquivo: string;
-  /** Índices de snapshot.dre.columns a mostrar (padrão: todas). O último mostrado é tratado como Total. */
+  /** Índices de dre.columns a mostrar (padrão: todas). O último mostrado é tratado como Total. */
   colunas?: number[];
   /**
    * Mostra a análise vertical: % de cada linha sobre o faturamento, diferença em R$ e aderência
    * (diferença entre a participação real e a prevista), com filtro "só não aderentes".
    */
   detalhado?: boolean;
+  /** Exibe alternador "Completo | Só Real" para facilitar leitura quando há muitas colunas (ex.: 12 meses). */
+  permitirModoCompacto?: boolean;
 }
 
 /**
@@ -110,6 +123,7 @@ export const DreTable: React.FC<DreTableProps> = ({
   titulo,
   subtitulo,
   snapshot,
+  dre,
   payload,
   tipo,
   anos,
@@ -117,25 +131,30 @@ export const DreTable: React.FC<DreTableProps> = ({
   arquivo,
   colunas,
   detalhado = false,
+  permitirModoCompacto = false,
 }) => {
+  const dreData = dre ?? snapshot.dre;
   const [dreSearch, setDreSearch] = useState('');
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [expandedDescs, setExpandedDescs] = useState<Set<string>>(new Set());
+  const [soReal, setSoReal] = useState(false);
+
+  const modoSoReal = permitirModoCompacto && !detalhado && soReal;
 
   const visiveis = useMemo(
-    () => colunas ?? snapshot.dre.columns.map((_, i) => i),
-    [colunas, snapshot.dre.columns]
+    () => colunas ?? dreData.columns.map((_, i) => i),
+    [colunas, dreData.columns]
   );
-  const colunasVisiveis = visiveis.map(i => snapshot.dre.columns[i]);
+  const colunasVisiveis = visiveis.map(i => dreData.columns[i]);
   const so = (cells: DreCell[]) => visiveis.map(i => cells[i]);
-  const baseVisivel = so(snapshot.dre.kpiCells);
-  const largura = detalhado ? 6 : 3;
-  const posReal = 1;
+  const baseVisivel = so(dreData.kpiCells);
+  const largura = modoSoReal ? 1 : detalhado ? 6 : 3;
+  const posReal = modoSoReal ? 0 : 1;
 
   // Aderência pela última coluna mostrada (Total): linha não aderente = participação real pior que a prevista.
   const ultima = visiveis[visiveis.length - 1];
   const naoAderente = (cells: DreCell[]) =>
-    analiseVertical(cells[ultima], snapshot.dre.kpiCells[ultima]).aderente === false;
+    analiseVertical(cells[ultima], dreData.kpiCells[ultima]).aderente === false;
   const [soNaoAderentes, setSoNaoAderentes] = useState(false);
   const [contaAberta, setContaAberta] = useState<ContaDetalhe | null>(null);
   const obraDoCc = useMemo(() => new Map(payload.cc.map(([cct, ccdr]) => [cct, ccdr || cct])), [payload.cc]);
@@ -143,20 +162,20 @@ export const DreTable: React.FC<DreTableProps> = ({
   const contagemAderencia = useMemo(() => {
     let sim = 0;
     let nao = 0;
-    for (const g of snapshot.dre.groups) {
+    for (const g of dreData.groups) {
       for (const d of g.descs) {
-        const a = analiseVertical(d.cells[ultima], snapshot.dre.kpiCells[ultima]).aderente;
+        const a = analiseVertical(d.cells[ultima], dreData.kpiCells[ultima]).aderente;
         if (a === true) sim++;
         else if (a === false) nao++;
       }
     }
     return { sim, nao };
-  }, [snapshot.dre, ultima]);
+  }, [dreData, ultima]);
 
   // Filtro de busca na DRE
   const filteredDreGroups = useMemo<DreGroupRow[]>(() => {
     const q = dreSearch.trim().toLowerCase();
-    let grupos = snapshot.dre.groups;
+    let grupos = dreData.groups;
     if (detalhado && soNaoAderentes) {
       grupos = grupos
         .map(g => {
@@ -185,7 +204,7 @@ export const DreTable: React.FC<DreTableProps> = ({
       })
       .filter((g): g is DreGroupRow => g !== null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot.dre, dreSearch, detalhado, soNaoAderentes, ultima]);
+  }, [dreData, dreSearch, detalhado, soNaoAderentes, ultima]);
 
   const isSearchingDre = dreSearch.trim().length > 0 || (detalhado && soNaoAderentes);
 
@@ -210,7 +229,7 @@ export const DreTable: React.FC<DreTableProps> = ({
   const expandAllDre = () => {
     const gSet = new Set<string>();
     const dSet = new Set<string>();
-    for (const g of snapshot.dre.groups) {
+    for (const g of dreData.groups) {
       gSet.add(g.grupo);
       for (const d of g.descs) dSet.add(`${g.grupo}||${d.desc}`);
     }
@@ -236,8 +255,8 @@ export const DreTable: React.FC<DreTableProps> = ({
     setExportando(true);
     const aviso = toast.loading('Buscando os lançamentos para o Excel…');
     try {
-      const { kpiLabel, kpiCells, kpiContas, groups, totalCells } = snapshot.dre;
-      const columns = visiveis.map(i => snapshot.dre.columns[i]);
+      const { kpiLabel, kpiCells, kpiContas, groups, totalCells, meses: mesesCols } = dreData;
+      const columns = visiveis.map(i => dreData.columns[i]);
       const { ccs, semCc, colunaPorCc } = snapshot.exportacao;
       const lancamentos = await fetchFinLancamentos({ anos, meses, ccs, semCc });
 
@@ -252,7 +271,10 @@ export const DreTable: React.FC<DreTableProps> = ({
       const header1: string[] = ['Nível', 'Grupo', 'Descrição', 'Conta', ...DETALHE];
       const header2: string[] = header1.map(() => '');
       for (const col of columns) {
-        if (detalhado) {
+        if (modoSoReal) {
+          header1.push(col);
+          header2.push('Real');
+        } else if (detalhado) {
           header1.push(col, '', '', '', '', '');
           header2.push(tipo, 'Real', `Dif. R$ (Real − ${tipo})`, `% Fat. ${tipo}`, '% Fat. Real', '% Fat. Desvio');
         } else {
@@ -268,7 +290,9 @@ export const DreTable: React.FC<DreTableProps> = ({
         const out: (number | string)[] = [];
         visiveis.forEach((i, pos) => {
           const c = cells[i];
-          if (detalhado) {
+          if (modoSoReal) {
+            out.push(c.real ?? '');
+          } else if (detalhado) {
             const av = analiseVertical(c, baseVisivel[pos]);
             out.push(c.comp ?? '', c.real ?? '', av.difRs ?? '', pct(av.compPct), pct(av.realPct), pct(av.difPct));
           } else {
@@ -289,7 +313,13 @@ export const DreTable: React.FC<DreTableProps> = ({
         for (const l of porConta.get(conta) ?? []) {
           const [data, cc, , tipoLanc, doc, pessoa, historico, pedido, valor] = l;
           const valores: (number | string)[] = columns.flatMap(() => Array<string>(largura).fill(''));
-          const col = colunaPorCc[cc] ?? null;
+          const col = mesesCols
+            ? (() => {
+                const mesLanc = Number(data.slice(5, 7));
+                const idxMes = mesesCols.indexOf(mesLanc);
+                return idxMes >= 0 ? idxMes : null;
+              })()
+            : (colunaPorCc[cc] ?? null);
           const pos = col === null ? -1 : visiveis.indexOf(col);
           if (pos >= 0 && pos !== totalIdx) valores[pos * largura + posReal] = valor;
           valores[totalIdx * largura + posReal] = valor;
@@ -364,6 +394,28 @@ export const DreTable: React.FC<DreTableProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {permitirModoCompacto && !detalhado && (
+              <div className="inline-flex h-8 items-center rounded-lg bg-slate-100 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setSoReal(false)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                    !soReal ? 'bg-white text-[#0b1d4f] shadow-sm' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {tipo} × Real
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSoReal(true)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                    soReal ? 'bg-white text-[#0b1d4f] shadow-sm' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  Só Real
+                </button>
+              </div>
+            )}
             {detalhado && (
               <>
                 <span className="text-[11px] text-slate-500" title="Contagem por Descrição, na coluna Total">
@@ -450,6 +502,13 @@ export const DreTable: React.FC<DreTableProps> = ({
                 {colunasVisiveis.map((col, idx) => {
                   const isTotal = idx === colunasVisiveis.length - 1;
                   const bg = isTotal ? 'bg-slate-100 text-slate-600' : '';
+                  if (modoSoReal) {
+                    return (
+                      <th key={col} className={`border-l border-slate-200 px-2.5 py-1.5 text-right ${bg}`}>
+                        Real
+                      </th>
+                    );
+                  }
                   return (
                     <React.Fragment key={col}>
                       <th className={`border-l border-slate-200 px-2.5 py-1.5 text-right ${bg}`}>
@@ -478,9 +537,9 @@ export const DreTable: React.FC<DreTableProps> = ({
               {/* Linha KPI de Receita Bruta / Medição */}
               <tr className="bg-blue-50/50 font-semibold">
                 <td className="sticky left-0 z-10 border-r border-slate-200 bg-blue-50/90 px-4 py-2.5 text-xs font-bold text-[#0b1d4f]">
-                  {snapshot.dre.kpiLabel}
+                  {dreData.kpiLabel}
                 </td>
-                <DreCellsFragment cells={so(snapshot.dre.kpiCells)} base={baseVisivel} detalhado={detalhado} isTotalRow />
+                <DreCellsFragment cells={so(dreData.kpiCells)} base={baseVisivel} detalhado={detalhado} soReal={modoSoReal} isTotalRow />
               </tr>
 
               {/* Grupos -> Descrições -> Contas */}
@@ -517,7 +576,7 @@ export const DreTable: React.FC<DreTableProps> = ({
                             </span>
                           </div>
                         </td>
-                        <DreCellsFragment cells={so(group.cells)} base={baseVisivel} detalhado={detalhado} />
+                        <DreCellsFragment cells={so(group.cells)} base={baseVisivel} detalhado={detalhado} soReal={modoSoReal} />
                       </tr>
 
                       {groupOpen &&
@@ -542,7 +601,7 @@ export const DreTable: React.FC<DreTableProps> = ({
                                     </span>
                                   </div>
                                 </td>
-                                <DreCellsFragment cells={so(desc.cells)} base={baseVisivel} detalhado={detalhado} />
+                                <DreCellsFragment cells={so(desc.cells)} base={baseVisivel} detalhado={detalhado} soReal={modoSoReal} />
                               </tr>
 
                               {descOpen &&
@@ -561,7 +620,7 @@ export const DreTable: React.FC<DreTableProps> = ({
                                         <ReceiptText className="h-3 w-3 opacity-0 transition group-hover/conta:opacity-100" aria-hidden="true" />
                                       </span>
                                     </td>
-                                    <DreCellsFragment cells={so(conta.cells)} base={baseVisivel} detalhado={detalhado} />
+                                    <DreCellsFragment cells={so(conta.cells)} base={baseVisivel} detalhado={detalhado} soReal={modoSoReal} />
                                   </tr>
                                 ))}
                             </React.Fragment>
@@ -577,7 +636,7 @@ export const DreTable: React.FC<DreTableProps> = ({
                 <td className="sticky left-0 z-10 border-r border-slate-200 bg-slate-100 px-4 py-3 text-xs font-bold uppercase tracking-wide text-slate-900">
                   Total Gerencial
                 </td>
-                <DreCellsFragment cells={so(snapshot.dre.totalCells)} base={baseVisivel} detalhado={detalhado} isTotalRow />
+                <DreCellsFragment cells={so(dreData.totalCells)} base={baseVisivel} detalhado={detalhado} soReal={modoSoReal} isTotalRow />
               </tr>
             </tbody>
           </table>

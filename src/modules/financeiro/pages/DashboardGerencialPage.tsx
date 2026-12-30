@@ -735,6 +735,25 @@ export const DashboardGerencialPage: React.FC<DashboardGerencialPageProps> = ({
         meses={meses}
         arquivo="Demonstrativos_Financeiros_Gerenciais"
       />
+
+      {/* Linha 3: Demonstrativos Financeiros Gerenciais — Mês a Mês */}
+      <DreTable
+        titulo="Demonstrativos Financeiros Gerenciais · Mês a Mês"
+        subtitulo={
+          <>
+            Total consolidado mês a mês (<strong>{tipo}</strong> × Real) · clique nas linhas para expandir Grupo →
+            Descrição → Conta e na conta para ver os lançamentos
+          </>
+        }
+        dre={snapshot.dreMensal}
+        snapshot={snapshot}
+        payload={payload}
+        tipo={tipo}
+        anos={anos}
+        meses={meses}
+        arquivo="Demonstrativos_Financeiros_Gerenciais_Mensal"
+        permitirModoCompacto
+      />
     </div>
   );
 };
